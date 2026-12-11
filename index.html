@@ -38,6 +38,9 @@
           <button id="view-toggle" type="button" aria-controls="view-panel" aria-expanded="false">
             <span aria-hidden="true">☷</span><span data-text="view">Харагдац</span>
           </button>
+          <button id="search-toggle" type="button" aria-controls="search-panel" aria-expanded="false" data-label="search" aria-label="Хайх">
+            <span class="search-icon" aria-hidden="true"></span><span class="search-trigger-text" data-text="search">Хайх</span>
+          </button>
         </div>
         <div class="quick-readout">
           <time id="utc"></time>
@@ -109,6 +112,20 @@
           <p class="hint" data-text="bodyHint">Ромб нь жижиг биетийн байрлалыг заана.</p>
         </section>
 
+        <section class="panel" id="search-panel" aria-labelledby="search-title" hidden>
+          <div class="panel-header">
+            <h3 id="search-title" tabindex="-1" data-text="searchTitle">Тэнгэрийн жагсаалт</h3>
+            <button type="button" class="icon-button close-panel" data-label="close" aria-label="Хаах">×</button>
+          </div>
+          <label class="field" for="object-search" data-text="searchField">Нэр эсвэл дугаар</label>
+          <input id="object-search" type="search" maxlength="80" autocomplete="off">
+          <ul id="search-results" data-label="searchResults" aria-label="Хайлтын үр дүн"></ul>
+          <p id="search-empty" class="hint" role="status" data-text="noMatches" hidden>Тохирох биет олдсонгүй.</p>
+          <div class="button-row">
+            <button id="centre-result" type="button" data-text="centreResult">Сонгосныг төвлөрүүлэх</button>
+          </div>
+        </section>
+
         <section class="panel" id="view-panel" aria-labelledby="view-title" hidden>
           <div class="panel-header">
             <h3 id="view-title" tabindex="-1" data-text="view">Харагдац</h3>
@@ -122,9 +139,18 @@
             <span id="angle"></span>
             <button id="zoom-in" type="button" data-label="zoomIn">+</button>
           </div>
-          <label class="grid-row">
-            <span data-text="grid">Хаяалбарын тор</span>
-            <input type="checkbox" id="grid" checked>
+          <fieldset class="layer-switches">
+            <legend data-text="layers">Давхаргууд</legend>
+            <label><input type="checkbox" id="grid" checked><span data-text="grid">Хаяалбарын тор</span></label>
+            <label><input type="checkbox" id="lines" checked><span data-text="lines">Дүрсийн шугам</span></label>
+            <label><input type="checkbox" id="sky-names" checked><span data-text="skyNames">Нэрс</span></label>
+            <label><input type="checkbox" id="star-colours"><span data-text="starColours">Оддын өнгө</span></label>
+            <label><input type="checkbox" id="reference-grid"><span data-text="referenceGrid">Жишээ экваторын тор</span></label>
+            <label><input type="checkbox" id="reference-plane"><span data-text="referencePlane">Жишээ налуу хавтгай</span></label>
+          </fieldset>
+          <label class="magnitude-control">
+            <span><span data-text="magnitude">Одны гэрэлтэлтийн хязгаар</span><output id="magnitude-value" for="magnitude-limit">6.5</output></span>
+            <input type="range" id="magnitude-limit" min="1" max="6.5" value="6.5" step="0.1">
           </label>
           <div class="button-row">
             <button id="all-sky" type="button" aria-pressed="false"><span aria-hidden="true">◎</span><span data-text="allSky">Бүтэн тэнгэр</span></button>

@@ -1,4 +1,5 @@
-import { bodyVisibility, prepareBodies } from './geometry/bodies.js';
+import { passesMagnitude, pointDirection, pointIndex } from './catalogue.js';
+import { bodyVisibility, coversRay, prepareBodies } from './geometry/bodies.js';
 import { clamp, toHorizon } from './geometry/sphere.js';
 import { isVisible } from './geometry/view.js';
 import { MAX_MS, MIN_MS, normalizeObserver, START_MS, toJulianUT } from './provider.js';
@@ -36,7 +37,7 @@ export class Simulation {
     this.anchorMs = this.timeMs;
     this.anchorTick = 0;
     this.directions = new Float64Array(provider.catalogue.length * 3);
-    this.index = new Map(provider.catalogue.map((entry, i) => [entry.id, i]));
+    this.index = pointIndex(provider.catalogue);
     this.starIds = new Set(this.index.keys());
     this.selected = null;
     this.sample();
@@ -54,7 +55,7 @@ export class Simulation {
     if (this.sampledJD === jdUT && this.sampledObserver === this.observer) return false;
     const sampled = this.provider.sample(jdUT, this.observer, this.directions);
     const bodies = prepareBodies(sampled.bodies ?? [], this.starIds);
-    this.snapshot = { ...sampled, bodies, catalogue: this.provider.catalogue };
+    this.snapshot = { ...sampled, bodies, catalogue: this.provider.catalogue, figures: this.provider.figures };
     this.bodyIndex = new Map(bodies.map(body => [body.id, body]));
     this.sampledJD = jdUT;
     this.sampledObserver = this.observer;
@@ -112,18 +113,28 @@ export class Simulation {
     this.selected = this.index.has(id) || this.bodyIndex.has(id) ? id : null;
   }
 
-  selection(view, port) {
-    if (this.selected === null) return null;
-    const body = this.bodyIndex.get(this.selected);
+  directionFor(id) {
+    return this.bodyIndex.get(id)?.direction ?? pointDirection(this.directions, this.index.get(id));
+  }
+
+  inspect(id, view, port, magnitudeLimit = Infinity) {
+    const body = this.bodyIndex.get(id);
     if (body) {
       return { object: body, kind: 'body', status: bodyVisibility(body, view, port), ...toHorizon(body.direction) };
     }
-    const index = this.index.get(this.selected);
+    const index = this.index.get(id);
     if (index === undefined) return null;
-    const offset = index * 3;
     const { catalogue, directions } = this.snapshot;
-    const direction = directions.subarray(offset, offset + 3);
-    const status = direction[2] < 0 ? 'below' : isVisible(view, port, direction) ? 'visible' : 'outside';
-    return { object: catalogue[index], status, ...toHorizon(direction) };
+    const object = catalogue[index];
+    const direction = pointDirection(directions, index);
+    const filtered = !passesMagnitude(object, magnitudeLimit);
+    const status = direction[2] < 0 ? 'below'
+      : filtered ? 'filtered' : !isVisible(view, port, direction) ? 'outside'
+        : this.snapshot.bodies.some(body => coversRay(body, direction)) ? 'occluded' : 'visible';
+    return { object, status, filtered, ...toHorizon(direction) };
+  }
+
+  selection(view, port, magnitudeLimit = Infinity) {
+    return this.inspect(this.selected, view, port, magnitudeLimit);
   }
 }

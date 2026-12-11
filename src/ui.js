@@ -1,8 +1,9 @@
+import { localName, searchCatalogue } from './catalogue.js';
 import { projections } from './geometry/projection.js';
 import { DEG, toHorizon } from './geometry/sphere.js';
-import { allSkyView, changeProjection, focusBody, formatAngle, initialView, viewport, zoom } from './geometry/view.js';
+import { allSkyView, centreDirection, changeProjection, focusBody, formatAngle, initialView, viewport, zoom } from './geometry/view.js';
 import { attachInteraction } from './interaction.js';
-import { createSyntheticProvider } from './provider.js';
+import { createSyntheticSkyProvider } from './provider.js';
 import { pickPoint, Renderer } from './renderer.js';
 import { parseUTC, readObserver, Simulation, STEP_MS, UPDATE_MS } from './simulation.js';
 
@@ -18,6 +19,11 @@ const copy = {
     observerError: 'Өргөрөг, уртрагаа аравтын бутархайгаар зөв оруулна уу.',
     timeError: '1900–2100 оны хооронд хүчинтэй UTC огноо, цаг оруулна уу.',
     view: 'Харагдац', projection: 'Тусгал', fov: 'Харах өнцөг', grid: 'Хаяалбарын тор',
+    layers: 'Давхаргууд', lines: 'Дүрсийн шугам', skyNames: 'Нэрс', starColours: 'Оддын өнгө',
+    referenceGrid: 'Жишээ экваторын тор', referencePlane: 'Жишээ налуу хавтгай',
+    magnitude: 'Одны гэрэлтэлтийн хязгаар', filtered: 'Шүүлтээр нуугдсан', occluded: 'Биетийн цаана',
+    search: 'Хайх', searchTitle: 'Тэнгэрийн жагсаалт', searchField: 'Нэр эсвэл дугаар',
+    searchResults: 'Хайлтын үр дүн', noMatches: 'Тохирох биет олдсонгүй.', centreResult: 'Сонгосныг төвлөрүүлэх',
     allSky: 'Бүтэн тэнгэр', reset: 'Эхлэл', centre: 'Төв', altitude: 'Өндөр', azimuth: 'Азимут',
     zoomIn: 'Ойртуулах', zoomOut: 'Холдуулах', close: 'Хаах',
     fullWindow: 'Цонх дүүргэх', exitFull: 'Цонх дүүргэх горимоос гарах',
@@ -44,6 +50,11 @@ const copy = {
     observerError: 'Enter a valid latitude and longitude in decimal degrees.',
     timeError: 'Enter a valid UTC date and time from 1900 through 2100.',
     view: 'View', projection: 'Projection', fov: 'Field of view', grid: 'Horizon grid',
+    layers: 'Layers', lines: 'Figure lines', skyNames: 'Names', starColours: 'Star colours',
+    referenceGrid: 'Mock equatorial grid', referencePlane: 'Mock tilted plane',
+    magnitude: 'Limiting magnitude', filtered: 'Filtered by magnitude', occluded: 'Behind a body',
+    search: 'Find', searchTitle: 'Sky catalogue', searchField: 'Name or ID',
+    searchResults: 'Search results', noMatches: 'No matches.', centreResult: 'Centre selection',
     allSky: 'All sky', reset: 'Reset view', centre: 'Centre', altitude: 'Altitude', azimuth: 'Azimuth',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
     fullWindow: 'Fill window', exitFull: 'Exit full-window view',
@@ -64,10 +75,18 @@ const copy = {
 const byId = id => document.getElementById(id);
 const canvas = byId('sky');
 const renderer = new Renderer(canvas);
-const simulation = new Simulation(createSyntheticProvider());
+const simulation = new Simulation(createSyntheticSkyProvider());
 const languageSelect = byId('language');
 const projectionSelect = byId('projection');
-const gridCheckbox = byId('grid');
+const layerControls = {
+  grid: byId('grid'), lines: byId('lines'), names: byId('sky-names'), coloured: byId('star-colours'),
+  equatorial: byId('reference-grid'), tilted: byId('reference-plane'),
+};
+const magnitudeInput = byId('magnitude-limit');
+const searchInput = byId('object-search');
+const searchResults = byId('search-results');
+const centreResult = byId('centre-result');
+const searchPanel = byId('search-panel');
 const bodySelect = byId('body-select');
 const allSkyButton = byId('all-sky');
 const fullWindowButton = byId('full-window');
@@ -84,6 +103,8 @@ let activeToggle;
 let dirtyTime = false;
 let direction = 1;
 let bodyOptionsKey;
+let searchKey;
+let resultRows = [];
 
 function text(element, value) {
   if (element.textContent !== value) element.textContent = value;
@@ -112,7 +133,7 @@ function timeReadout() {
 }
 
 function bodyName(body) {
-  return body.name ?? `${labels.demoBody} ${body.id}`;
+  return localName(body.name, languageSelect.value) || `${labels.demoBody} ${body.id}`;
 }
 
 function bodyControls() {
@@ -145,27 +166,74 @@ function bodyDetails(body) {
   return details.join(' · ');
 }
 
+const magnitudeLimit = () => Number(magnitudeInput.value);
+
+function visibilityLabel(selection) {
+  if (selection.filtered && selection.status !== 'filtered') return `${labels[selection.status]} · ${labels.filtered}`;
+  return labels[selection.status];
+}
+
+function searchControls(port) {
+  const { catalogue, bodies } = simulation.snapshot;
+  const key = JSON.stringify([languageSelect.value, searchInput.value, ...bodies.map(body => bodyName(body))]);
+  if (key !== searchKey) {
+    searchKey = key;
+    searchResults.replaceChildren();
+    resultRows = searchCatalogue(catalogue, bodies, searchInput.value, languageSelect.value, labels.demoBody)
+      .map(match => {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.id = match.id;
+        const name = document.createElement('span');
+        name.textContent = match.name === match.id ? match.name : `${match.name} · ${match.id}`;
+        const state = document.createElement('span');
+        state.className = 'search-state';
+        button.append(name, state);
+        row.append(button);
+        searchResults.append(row);
+        return { button, state, id: match.id };
+      });
+  }
+  byId('search-empty').hidden = resultRows.length > 0;
+  centreResult.disabled = true;
+  for (const { button, state, id } of resultRows) {
+    const item = simulation.inspect(id, view, port, magnitudeLimit());
+    if (!item) continue;
+    const selected = id === simulation.selected;
+    button.setAttribute('aria-pressed', selected);
+    text(state, visibilityLabel(item));
+    if (selected && item.status !== 'below') centreResult.disabled = false;
+  }
+}
+
 function redraw() {
   frame = 0;
   const { width, height } = canvas.getBoundingClientRect();
   if (width <= 0 || height <= 0) return;
   renderer.resize(width, height, window.devicePixelRatio);
-  renderer.draw(view, simulation.snapshot, { grid: gridCheckbox.checked, labels, selected: simulation.selected });
+  const layers = Object.fromEntries(Object.entries(layerControls).map(([key, control]) => [key, control.checked]));
+  const port = viewport(view, width, height);
+  renderer.draw(view, simulation.snapshot, {
+    ...layers, labels, language: languageSelect.value, selected: simulation.selected, magnitudeLimit: magnitudeLimit(),
+  });
   projectionSelect.value = view.projectionId;
   text(byId('angle'), formatAngle(view.fov));
   allSkyButton.setAttribute('aria-pressed', view.allSky);
   text(byId('center-value'), coordinates(toHorizon(view.camera.f)));
-  const selection = simulation.selection(view, viewport(view, width, height));
+  const selection = simulation.selection(view, port, magnitudeLimit());
   byId('selection').hidden = !selection;
   if (selection) {
-    const { object, kind, status } = selection;
+    const { object, kind } = selection;
     const isBody = kind === 'body';
-    const name = isBody ? bodyName(object) : object.name ?? object.id;
+    const label = localName(object.name, languageSelect.value);
+    const name = isBody ? bodyName(object) : label || object.id;
     const extra = isBody ? ` · ${bodyDetails(object)}` : '';
-    text(byId('selection-id'), `${name} · ${labels[status]}`);
+    text(byId('selection-id'), `${name} · ${visibilityLabel(selection)}`);
     text(byId('selection-coordinates'), ` · ${coordinates(selection)}${extra}`);
   }
   if (!byId('bodies-panel').hidden) bodyControls();
+  if (!searchPanel.hidden) searchControls(port);
 }
 
 function invalidate() {
@@ -205,7 +273,10 @@ function showPanel(toggle, restoreFocus = false) {
     toggle.setAttribute('aria-expanded', 'true');
     panel.hidden = false;
     if (toggle.id === 'bodies-toggle') bodyControls();
-    panel.querySelector('h3').focus({ preventScroll: true });
+    if (panel === searchPanel) {
+      searchInput.focus({ preventScroll: true });
+      invalidate();
+    } else panel.querySelector('h3').focus({ preventScroll: true });
   }
 }
 
@@ -346,7 +417,39 @@ for (const [id, fit] of [['centre-body', false], ['zoom-body', true]]) {
   });
 }
 projectionSelect.addEventListener('change', () => setView(changeProjection(view, projectionSelect.value)));
-gridCheckbox.addEventListener('change', invalidate);
+for (const control of Object.values(layerControls)) control.addEventListener('change', invalidate);
+function updateMagnitude() {
+  text(byId('magnitude-value'), magnitudeLimit().toFixed(1));
+  invalidate();
+}
+magnitudeInput.addEventListener('input', updateMagnitude);
+searchInput.addEventListener('input', () => {
+  const { width, height } = canvas.getBoundingClientRect();
+  if (width > 0 && height > 0) searchControls(viewport(view, width, height));
+});
+searchInput.addEventListener('keydown', event => {
+  if (event.isComposing || (event.key !== 'Enter' && event.key !== 'ArrowDown')) return;
+  event.preventDefault();
+  const first = searchResults.querySelector('button');
+  if (event.key === 'Enter') first?.click();
+  else first?.focus({ preventScroll: true });
+});
+searchResults.addEventListener('click', event => {
+  const button = event.target.closest('button[data-id]');
+  if (!button) return;
+  simulation.select(button.dataset.id);
+  invalidate();
+});
+centreResult.addEventListener('click', () => {
+  const id = simulation.selected;
+  const body = simulation.bodyIndex.get(id);
+  const direction = simulation.directionFor(id);
+  if (!direction) return;
+  const next = body ? focusBody(view, body) : direction[2] >= 0 ? centreDirection(view, direction) : view;
+  if (next === view) return;
+  setView(next);
+  showPanel(null, true);
+});
 allSkyButton.addEventListener('click', allSky);
 byId('reset').addEventListener('click', reset);
 for (const [id, factor] of [['zoom-in', 0.82], ['zoom-out', 1 / 0.82]]) {
@@ -364,11 +467,12 @@ attachInteraction(canvas, {
   readView: () => view, setView, reset, allSky,
   pick: (x, y) => {
     const { width, height } = canvas.getBoundingClientRect();
-    simulation.select(pickPoint(simulation.snapshot, view, viewport(view, width, height), x, y));
+    simulation.select(pickPoint(simulation.snapshot, view, viewport(view, width, height), x, y, magnitudeLimit()));
     invalidate();
   },
 });
 new ResizeObserver(invalidate).observe(canvas);
 window.addEventListener('resize', invalidate);
 setObserverFields();
+updateMagnitude();
 localize();

@@ -101,10 +101,9 @@ export function zoom(view, width, height, factor, anchor = [width / 2, height / 
 
 export function focusBody(view, body, fit = false) {
   if (!body || body.direction[2] <= -body.sinRadius) return view;
-  const next = navigate(view);
+  const next = centreDirection(view, body.direction);
   return {
     ...next,
-    camera: transport(next.camera, next.camera.f, body.direction),
     fov: fit ? clamp(body.radius * 3.6, MIN_FOV, MAX_FOV[next.projectionId]) : next.fov,
   };
 }
@@ -114,4 +113,10 @@ export function formatAngle(angle) {
   if (deg >= 1) return `${Number(deg.toFixed(deg < 10 ? 2 : 1))}°`;
   if (deg >= 1 / 60) return `${Number((deg * 60).toFixed(2))}′`;
   return `${Number((deg * 3600).toPrecision(3))}″`;
+}
+
+
+export function centreDirection(view, direction) {
+  const next = navigate(view);
+  return { ...next, camera: transport(next.camera, next.camera.f, direction) };
 }

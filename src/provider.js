@@ -1,6 +1,7 @@
 import { tangentAxes } from './geometry/bodies.js';
 import { add, DEG, dot, fromHorizon, scale, TAU } from './geometry/sphere.js';
 import { syntheticSamples } from './scene.js';
+import { mockFrames, skySamples, syntheticFigures } from './synthetic-layers.js';
 
 export const DAY_MS = 86_400_000;
 export const START_MS = Date.UTC(2026, 0, 1);
@@ -63,12 +64,20 @@ function demoBodySnapshot(jdUT, basis) {
 }
 
 export function createSyntheticProvider(count = 1000, seed = 0x0d0d) {
-  const samples = syntheticSamples(count, seed);
-  const catalogue = Object.freeze(samples.map(({ id, magnitude }) => Object.freeze({ id, magnitude })));
+  return syntheticProvider(syntheticSamples(count, seed), false);
+}
+
+export function createSyntheticSkyProvider(count = 1000, seed = 0x0d0d) {
+  return syntheticProvider(skySamples(syntheticSamples(count, seed)), true);
+}
+
+function syntheticProvider(samples, layers) {
+  const catalogue = Object.freeze(samples.map(({ direction, ...metadata }) => Object.freeze(metadata)));
   const inertial = Float64Array.from(samples.flatMap(({ direction }) => direction));
 
   return {
     catalogue,
+    ...(layers && { figures: syntheticFigures }),
     sample(jdUT, observer, out) {
       if (!(out instanceof Float64Array) || out.length !== inertial.length) {
         throw new RangeError('Expected a Float64Array with three components per catalogue object');
@@ -83,7 +92,10 @@ export function createSyntheticProvider(count = 1000, seed = 0x0d0d) {
         out[i + 1] = n[0] * x + n[1] * y + n[2] * z;
         out[i + 2] = u[0] * x + u[1] * y + u[2] * z;
       }
-      return { directions: out, bodies: demoBodySnapshot(jdUT, basis) };
+      return {
+        directions: out, bodies: demoBodySnapshot(jdUT, basis),
+        ...(layers && { frames: mockFrames(basis) }),
+      };
     },
   };
 }

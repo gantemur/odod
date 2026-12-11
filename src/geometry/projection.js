@@ -74,7 +74,30 @@ export function project(projection, [x, y, z]) {
   return [point[0] * adjustment, point[1] * adjustment];
 }
 
+// The stereographic inverse is rational in the plane coordinates. Callers may reuse out.
+export function stereographicRay(X, Y, out = [0, 0, 0]) {
+  const halfX = X / 2;
+  const halfY = Y / 2;
+  const square = halfX * halfX + halfY * halfY;
+  if (Number.isFinite(square)) {
+    const factor = 1 / (1 + square);
+    out[0] = 0 + X * factor;
+    out[1] = 0 + Y * factor;
+    out[2] = (1 - square) * factor;
+  } else {
+    const rho = Math.hypot(X, Y);
+    if (!Number.isFinite(rho)) return null;
+    const q = 2 / rho;
+    const sine = 2 * q / (1 + q * q);
+    out[0] = sine * (X / rho);
+    out[1] = sine * (Y / rho);
+    out[2] = (q * q - 1) / (1 + q * q);
+  }
+  return out;
+}
+
 export function unproject(projection, [X, Y]) {
+  if (projection === projections.stereographic) return stereographicRay(X, Y);
   const rho = Math.hypot(X, Y);
   const theta = angleAt(projection, rho);
   if (theta === null) return null;
@@ -92,10 +115,6 @@ export function unproject(projection, [X, Y]) {
     const q = rho / 2;
     sine = rho * Math.sqrt((1 - q) * (1 + q));
     cosine = 1 - 2 * q * q;
-  } else if (projection === projections.stereographic && rho > 2) {
-    const q = 2 / rho;
-    sine = 2 * q / (1 + q * q);
-    cosine = (q * q - 1) / (1 + q * q);
   }
   return [sine * (X / rho), sine * (Y / rho), cosine];
 }

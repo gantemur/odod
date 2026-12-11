@@ -1,4 +1,5 @@
-import { DEG, TAU } from './geometry/sphere.js';
+import { tangentAxes } from './geometry/bodies.js';
+import { add, DEG, dot, fromHorizon, scale, TAU } from './geometry/sphere.js';
 import { syntheticSamples } from './scene.js';
 
 export const DAY_MS = 86_400_000;
@@ -37,6 +38,30 @@ export function mockObserverBasis(jdUT, observer) {
   };
 }
 
+const mockToInertial = ([e, n, u]) => [u, e, n];
+const demoBodies = [
+  { id: 'B-A', angularRadiusDeg: 0.25, altitude: 36, azimuth: -14, distance: 2, selfLuminous: true },
+  { id: 'B-B', angularRadiusDeg: 0.12, altitude: 38, azimuth: 13, distance: 1, phase: 112 },
+  { id: 'B-C', angularRadiusDeg: 0.06, altitude: 18, azimuth: 27, distance: 1.5, phase: 58 },
+].map(spec => {
+  const direction = mockToInertial(fromHorizon(spec.altitude * DEG, spec.azimuth * DEG));
+  return { ...spec, direction, axes: tangentAxes(direction) };
+});
+
+function demoBodySnapshot(jdUT, basis) {
+  const angle = TAU * (((jdUT - toJulianUT(START_MS)) / 2.5) % 1);
+  const transform = v => [dot(basis.east, v), dot(basis.north, v), dot(basis.up, v)];
+  return demoBodies.map(({ id, angularRadiusDeg, distance, selfLuminous, phase, direction, axes }) => {
+    const [a, b] = axes;
+    return {
+      id, angularRadiusDeg, distance, direction: transform(direction),
+      magnitude: null, selfLuminous: selfLuminous ?? false,
+      phaseAngleDeg: phase === undefined ? null : phase + 45 * Math.sin(angle),
+      brightLimb: phase === undefined ? null : transform(add(scale(a, Math.cos(angle)), scale(b, Math.sin(angle)))),
+    };
+  });
+}
+
 export function createSyntheticProvider(count = 1000, seed = 0x0d0d) {
   const samples = syntheticSamples(count, seed);
   const catalogue = Object.freeze(samples.map(({ id, magnitude }) => Object.freeze({ id, magnitude })));
@@ -48,7 +73,8 @@ export function createSyntheticProvider(count = 1000, seed = 0x0d0d) {
       if (!(out instanceof Float64Array) || out.length !== inertial.length) {
         throw new RangeError('Expected a Float64Array with three components per catalogue object');
       }
-      const { east: e, north: n, up: u } = mockObserverBasis(jdUT, observer);
+      const basis = mockObserverBasis(jdUT, observer);
+      const { east: e, north: n, up: u } = basis;
       for (let i = 0; i < inertial.length; i += 3) {
         const x = inertial[i];
         const y = inertial[i + 1];
@@ -57,7 +83,7 @@ export function createSyntheticProvider(count = 1000, seed = 0x0d0d) {
         out[i + 1] = n[0] * x + n[1] * y + n[2] * z;
         out[i + 2] = u[0] * x + u[1] * y + u[2] * z;
       }
-      return { directions: out };
+      return { directions: out, bodies: demoBodySnapshot(jdUT, basis) };
     },
   };
 }

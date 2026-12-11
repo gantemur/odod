@@ -64,7 +64,9 @@ select, input:not([type="checkbox"]) { padding: 0 8px; min-width: 0; }
 
 .viewer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 0 minmax(0, 1fr) auto;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--panel);
@@ -168,4 +170,13 @@ body.is-full { overflow: hidden; }
   .masthead { padding-bottom: 5px; }
   .viewer { min-height: 0; }
   .panel { max-height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+}
+
+#body-select { width: 100%; margin-top: 5px; }
+button:disabled { cursor: default; opacity: 0.55; border-color: var(--border); }
+#selection > div { line-height: 1.45; }
+@media (max-width: 355px) {
+  .quick-controls { gap: 4px; }
+  .quick-controls button { min-width: 0; padding-inline: 4px; }
+  .quick-controls button span[aria-hidden] { display: none; }
 }

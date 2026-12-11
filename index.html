@@ -32,6 +32,9 @@
           <button id="observer-toggle" type="button" aria-controls="observer-panel" aria-expanded="false">
             <span aria-hidden="true">⊕</span><span data-text="observer">Байршил</span>
           </button>
+          <button id="bodies-toggle" type="button" aria-controls="bodies-panel" aria-expanded="false">
+            <span aria-hidden="true">◇</span><span data-text="bodies">Биет</span>
+          </button>
           <button id="view-toggle" type="button" aria-controls="view-panel" aria-expanded="false">
             <span aria-hidden="true">☷</span><span data-text="view">Харагдац</span>
           </button>
@@ -68,6 +71,7 @@
             <button id="reverse" type="button" aria-pressed="false"><span aria-hidden="true">↶</span><span data-text="reverse">Ухраах</span></button>
             <label for="speed" data-text="speed">Хурд</label>
             <select id="speed">
+              <option value="1">×1</option>
               <option value="60">×60</option>
               <option value="360" selected>×360</option>
               <option value="3600">×3600</option>
@@ -89,6 +93,20 @@
             <p class="form-error" id="observer-error" role="alert" hidden></p>
             <div class="button-row"><button type="submit" data-text="apply">Хэрэглэх</button></div>
           </form>
+        </section>
+
+        <section class="panel" id="bodies-panel" aria-labelledby="bodies-title" hidden>
+          <div class="panel-header">
+            <h3 id="bodies-title" tabindex="-1" data-text="syntheticBodies">Зохиомол биетүүд</h3>
+            <button type="button" class="icon-button close-panel" data-label="close" aria-label="Хаах">×</button>
+          </div>
+          <label class="field" for="body-select" data-text="body">Биет</label>
+          <select id="body-select"></select>
+          <div class="button-row">
+            <button id="centre-body" type="button" data-text="centreBody">Төвлөрүүлэх</button>
+            <button id="zoom-body" type="button" data-text="zoomBody">Ойроос харах</button>
+          </div>
+          <p class="hint" data-text="bodyHint">Ромб нь жижиг биетийн байрлалыг заана.</p>
         </section>
 
         <section class="panel" id="view-panel" aria-labelledby="view-title" hidden>

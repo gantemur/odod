@@ -1,3 +1,5 @@
+import { BodyRenderer } from './body-renderer.js';
+import { bodyProjection, coversRay, markerUnoccluded } from './geometry/bodies.js';
 import { BackgroundRays } from './background.js';
 import { traceCurve } from './geometry/curves.js';
 import { clamp } from './geometry/sphere.js';
@@ -46,14 +48,34 @@ export function projectPoints(scene, view, port) {
 
 export function pickPoint(scene, view, port, x, y) {
   if (x < 0 || x > port.width || y < 0 || y > port.height) return null;
+  const bodies = scene.bodies ?? [];
+  const ray = bodies.length && directionAt(view, port, x, y);
+  if (ray) {
+    for (let i = bodies.length - 1; i >= 0; i--) {
+      if (coversRay(bodies[i], ray)) return bodies[i].id;
+    }
+  }
+
   let result = null;
   let best = 11;
+  for (const [i, body] of bodies.entries()) {
+    const item = bodyProjection(body, view, port);
+    if (item?.marker && markerUnoccluded(bodies, i)) {
+      const distance = Math.hypot(x - item.center[0], y - item.center[1]);
+      if (distance < Math.min(6, best)) {
+        result = body.id;
+        best = distance;
+      }
+    }
+  }
+
   for (const point of projectPoints(scene, view, port)) {
     const distance = Math.hypot(x - point.x, y - point.y);
-    if (distance < best) {
-      best = distance;
-      result = point.object.id;
-    }
+    if (distance >= best) continue;
+    const q = bodies.length && directionAt(view, port, point.x, point.y);
+    if (q && bodies.some(body => coversRay(body, q))) continue;
+    best = distance;
+    result = point.object.id;
   }
   return result;
 }
@@ -76,6 +98,7 @@ export class Renderer {
     this.background = canvas.ownerDocument.createElement('canvas');
     this.backgroundContext = this.background.getContext('2d');
     this.rays = new BackgroundRays();
+    this.bodyRenderer = new BodyRenderer(canvas.ownerDocument);
   }
 
   resize(width, height, dpr) {
@@ -183,12 +206,16 @@ export class Renderer {
       if (x > 12 && x < width - 12 && y > 8 && y < height - 8) ctx.fillText(options.labels[key], x, y);
     }
 
+    const beforeBodies = metrics && performance.now();
+    if (scene.bodies?.length) this.bodyRenderer.draw(ctx, this.canvas, view, port, scene.bodies, options.selected);
+
     if (metrics) {
       const done = performance.now();
       Object.assign(metrics, {
         background: backdrop - start,
         projection: projected - backdrop,
-        drawing: done - projected,
+        drawing: beforeBodies - projected,
+        bodies: done - beforeBodies,
         total: done - start,
         visible: visible.length,
       });

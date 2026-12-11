@@ -1,6 +1,6 @@
 import { projections } from './geometry/projection.js';
 import { DEG, toHorizon } from './geometry/sphere.js';
-import { allSkyView, changeProjection, initialView, viewport, zoom } from './geometry/view.js';
+import { allSkyView, changeProjection, focusBody, formatAngle, initialView, viewport, zoom } from './geometry/view.js';
 import { attachInteraction } from './interaction.js';
 import { createSyntheticProvider } from './provider.js';
 import { pickPoint, Renderer } from './renderer.js';
@@ -22,6 +22,11 @@ const copy = {
     zoomIn: 'Ойртуулах', zoomOut: 'Холдуулах', close: 'Хаах',
     fullWindow: 'Цонх дүүргэх', exitFull: 'Цонх дүүргэх горимоос гарах',
     visible: 'Харагдаж байна', below: 'Хаяанаас доор', outside: 'Дүрсний гадна',
+    partial: 'Хэсэгчлэн харагдана', bodies: 'Биет', body: 'Биет', syntheticBodies: 'Зохиомол биетүүд',
+    demoBody: 'Жишээ биет', pickBody: 'Биет сонгох', centreBody: 'Төвлөрүүлэх', zoomBody: 'Ойроос харах',
+    diameter: 'Өнцгийн диаметр', illumination: 'Гэрэлтсэн хувь', luminous: 'Өөрөө гэрэлтэнэ',
+    phaseUnavailable: 'Фаз тодорхойгүй', limbUnavailable: 'Гэрэлт ирмэгийн чиглэл тодорхойгүй',
+    bodyHint: 'Ромб нь жижиг биетийн байрлалыг заана.',
     clearSelection: 'Сонголтыг цуцлах',
     hints: 'Чирж харна. Дугуй эсвэл хоёр хуруугаар томруулна. Сум, +, − товч ажиллана. Enter төвд ойр биетийг сонгоно.',
     north: 'Х', east: 'З', south: 'Ө', west: 'Б',
@@ -43,6 +48,11 @@ const copy = {
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
     fullWindow: 'Fill window', exitFull: 'Exit full-window view',
     visible: 'In view', below: 'Below horizon', outside: 'Outside view',
+    partial: 'Partly visible', bodies: 'Bodies', body: 'Body', syntheticBodies: 'Synthetic bodies',
+    demoBody: 'Demo body', pickBody: 'Choose a body', centreBody: 'Centre', zoomBody: 'Zoom to body',
+    diameter: 'Angular diameter', illumination: 'Illuminated', luminous: 'Self-luminous',
+    phaseUnavailable: 'Phase unavailable', limbUnavailable: 'Bright-limb direction unavailable',
+    bodyHint: 'Diamonds mark the position of small bodies.',
     clearSelection: 'Clear selection',
     hints: 'Drag to look around. Scroll or pinch to zoom. Use arrow keys and + / − on the chart. Enter selects near the centre.',
     north: 'N', east: 'E', south: 'S', west: 'W',
@@ -58,6 +68,7 @@ const simulation = new Simulation(createSyntheticProvider());
 const languageSelect = byId('language');
 const projectionSelect = byId('projection');
 const gridCheckbox = byId('grid');
+const bodySelect = byId('body-select');
 const allSkyButton = byId('all-sky');
 const fullWindowButton = byId('full-window');
 const toggles = [...document.querySelectorAll('[aria-controls]')];
@@ -72,13 +83,14 @@ let timer;
 let activeToggle;
 let dirtyTime = false;
 let direction = 1;
+let bodyOptionsKey;
 
 function text(element, value) {
   if (element.textContent !== value) element.textContent = value;
 }
 
 function degrees(angle) {
-  return angle === null ? '—' : `${(angle / DEG).toFixed(1)}°`;
+  return angle === null ? '—' : `${(angle / DEG).toFixed(view.fov < DEG ? 4 : 1)}°`;
 }
 
 function coordinates({ altitude, azimuth }) {
@@ -99,6 +111,40 @@ function timeReadout() {
   byId('reverse').setAttribute('aria-pressed', direction < 0);
 }
 
+function bodyName(body) {
+  return body.name ?? `${labels.demoBody} ${body.id}`;
+}
+
+function bodyControls() {
+  const bodies = [...simulation.bodyIndex.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const key = JSON.stringify([labels.pickBody, ...bodies.map(body => [body.id, bodyName(body)])]);
+  if (key !== bodyOptionsKey) {
+    bodySelect.replaceChildren(new Option(labels.pickBody, ''));
+    for (const body of bodies) bodySelect.add(new Option(bodyName(body), body.id));
+    bodyOptionsKey = key;
+  }
+  const body = simulation.bodyIndex.get(simulation.selected);
+  bodySelect.value = body?.id ?? '';
+  const canCentre = body && body.direction[2] > -body.sinRadius;
+  byId('centre-body').disabled = !canCentre;
+  byId('zoom-body').disabled = !canCentre;
+}
+
+function bodyDetails(body) {
+  const details = [`${labels.diameter} ${formatAngle(body.radius * 2)}`];
+  if (body.selfLuminous) details.push(labels.luminous);
+  else {
+    if (body.illuminatedFraction !== null) {
+      details.push(`${labels.illumination} ${Number((100 * body.illuminatedFraction).toFixed(1))}%`);
+    }
+    if (body.phaseAngleDeg === null && body.illuminatedFraction === null) details.push(labels.phaseUnavailable);
+    else if (body.phaseAngleDeg !== null && body.phaseAngleDeg > 0 && body.phaseAngleDeg < 180 && !body.brightLimb) {
+      details.push(labels.limbUnavailable);
+    }
+  }
+  return details.join(' · ');
+}
+
 function redraw() {
   frame = 0;
   const { width, height } = canvas.getBoundingClientRect();
@@ -106,16 +152,20 @@ function redraw() {
   renderer.resize(width, height, window.devicePixelRatio);
   renderer.draw(view, simulation.snapshot, { grid: gridCheckbox.checked, labels, selected: simulation.selected });
   projectionSelect.value = view.projectionId;
-  text(byId('angle'), `${(view.fov / DEG).toFixed(0)}°`);
+  text(byId('angle'), formatAngle(view.fov));
   allSkyButton.setAttribute('aria-pressed', view.allSky);
   text(byId('center-value'), coordinates(toHorizon(view.camera.f)));
   const selection = simulation.selection(view, viewport(view, width, height));
   byId('selection').hidden = !selection;
   if (selection) {
-    const { object, status } = selection;
-    text(byId('selection-id'), `${object.name ?? object.id} · ${labels[status]}`);
-    text(byId('selection-coordinates'), ` · ${coordinates(selection)}`);
+    const { object, kind, status } = selection;
+    const isBody = kind === 'body';
+    const name = isBody ? bodyName(object) : object.name ?? object.id;
+    const extra = isBody ? ` · ${bodyDetails(object)}` : '';
+    text(byId('selection-id'), `${name} · ${labels[status]}`);
+    text(byId('selection-coordinates'), ` · ${coordinates(selection)}${extra}`);
   }
+  if (!byId('bodies-panel').hidden) bodyControls();
 }
 
 function invalidate() {
@@ -154,6 +204,7 @@ function showPanel(toggle, restoreFocus = false) {
     const panel = byId(toggle.getAttribute('aria-controls'));
     toggle.setAttribute('aria-expanded', 'true');
     panel.hidden = false;
+    if (toggle.id === 'bodies-toggle') bodyControls();
     panel.querySelector('h3').focus({ preventScroll: true });
   }
 }
@@ -280,6 +331,20 @@ byId('observer-form').addEventListener('submit', event => {
   setObserverFields();
   refreshTime();
 });
+bodySelect.addEventListener('change', () => {
+  simulation.select(bodySelect.value);
+  invalidate();
+});
+for (const [id, fit] of [['centre-body', false], ['zoom-body', true]]) {
+  byId(id).addEventListener('click', () => {
+    const body = simulation.bodyIndex.get(simulation.selected);
+    const next = focusBody(view, body, fit);
+    if (next !== view) {
+      setView(next);
+      showPanel(null, true);
+    }
+  });
+}
 projectionSelect.addEventListener('change', () => setView(changeProjection(view, projectionSelect.value)));
 gridCheckbox.addEventListener('change', invalidate);
 allSkyButton.addEventListener('click', allSky);

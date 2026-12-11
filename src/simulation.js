@@ -6,7 +6,7 @@ import { MAX_MS, MIN_MS, normalizeObserver, START_MS, toJulianUT } from './provi
 
 export const DEFAULT_OBSERVER = Object.freeze({ latDeg: 0, lonDeg: 0, heightM: 0 });
 export const STEP_MS = 15 * 60 * 1000;
-export const UPDATE_MS = 100;
+export const UPDATE_MS = 1000 / 30;
 
 export function parseUTC(date, time) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}(:\d{2})?$/.test(time)) return null;

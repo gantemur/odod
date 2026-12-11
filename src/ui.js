@@ -1,8 +1,9 @@
 import { localName, searchCatalogue } from './catalogue.js';
 import { projections } from './geometry/projection.js';
 import { DEG, toHorizon } from './geometry/sphere.js';
-import { allSkyView, centreDirection, changeProjection, focusBody, formatAngle, initialView, pointingView, viewport, zoom } from './geometry/view.js';
+import { centreDirection, changeProjection, focusBody, formatAngle, viewport, zoom } from './geometry/view.js';
 import { attachInteraction } from './interaction.js';
+import { Navigation } from './navigation.js';
 import { PhonePointing } from './pointing.js';
 import { createSyntheticSkyProvider } from './provider.js';
 import { pickPoint, Renderer } from './renderer.js';
@@ -14,6 +15,8 @@ const copy = {
     demo: 'Зохиомол тэнгэр · Бодит байрлал биш',
     time: 'Цаг', utcTime: 'Цаг (UTC)', date: 'Огноо', clock: 'Цаг (UTC)',
     apply: 'Хэрэглэх', now: 'Одоо', play: 'Тоглуулах', pause: 'Түр зогсоох', reverse: 'Ухраах',
+    speedHint: '×3600 үед 1 секундэд 1 цаг өнгөрнө.', cameraMode: 'Удирдлага',
+    groundMode: 'Газраас харах', freeMode: 'Чөлөөтэй эргүүлэх',
     speed: 'Хурд', stepBack: '15 минут ухрах', stepForward: '15 минут урагшлах', minute: 'мин',
     observer: 'Байршил', latitude: 'Өргөрөг (°)', longitude: 'Уртраг (°)',
     observerHint: 'Өргөрөг −90°–90°. Зүүн уртраг эерэг.',
@@ -68,6 +71,8 @@ const copy = {
     demo: 'Synthetic sky · Demonstration only',
     time: 'Time', utcTime: 'Time (UTC)', date: 'Date', clock: 'Time (UTC)',
     apply: 'Apply', now: 'Now', play: 'Play', pause: 'Pause', reverse: 'Reverse',
+    speedHint: '×3600 advances one simulated hour per second.', cameraMode: 'Navigation',
+    groundMode: 'Ground observer', freeMode: 'Free rotation',
     speed: 'Speed', stepBack: 'Step back 15 minutes', stepForward: 'Step forward 15 minutes', minute: 'min',
     observer: 'Observer', latitude: 'Latitude (°)', longitude: 'Longitude (°)',
     observerHint: 'Latitude −90° to 90°. Longitude is positive east.',
@@ -123,7 +128,8 @@ const byId = id => document.getElementById(id);
 const canvas = byId('sky');
 const renderer = new Renderer(canvas);
 const simulation = new Simulation(createSyntheticSkyProvider());
-const pointing = new PhonePointing(window, invalidate);
+const navigation = new Navigation();
+const pointing = new PhonePointing(window, pointingChanged);
 const languageSelect = byId('language');
 const projectionSelect = byId('projection');
 const layerControls = {
@@ -143,7 +149,7 @@ const dateInput = byId('date');
 const clockInput = byId('clock');
 const latitude = byId('latitude');
 const longitude = byId('longitude');
-let view = initialView();
+let view = navigation.view;
 let labels = copy.mn;
 let frame = 0;
 let timer;
@@ -177,7 +183,12 @@ function timeReadout() {
     if (dateInput.value !== date) dateInput.value = date;
     if (clockInput.value !== clock) clockInput.value = clock;
   }
-  text(byId('play'), simulation.rate ? labels.pause : labels.play);
+  const play = byId('play');
+  const action = simulation.rate ? labels.pause : labels.play;
+  text(play, simulation.rate ? 'Ⅱ' : '▶');
+  play.setAttribute('aria-label', action);
+  play.title = action;
+  byId('speed').title = labels.speedHint;
   byId('reverse').setAttribute('aria-pressed', direction < 0);
 }
 
@@ -301,7 +312,10 @@ function pointingReadout() {
 function redraw() {
   frame = 0;
   const camera = pointing.consumeCamera();
-  if (camera) view = pointingView(view, camera);
+  if (camera) {
+    navigation.point(camera);
+    view = navigation.view;
+  }
   const { width, height } = canvas.getBoundingClientRect();
   if (width <= 0 || height <= 0) return;
   renderer.resize(width, height, window.devicePixelRatio);
@@ -334,31 +348,59 @@ function invalidate() {
   if (!frame) frame = requestAnimationFrame(redraw);
 }
 
-function refreshTime() {
+function refreshTime(tick = performance.now()) {
   clearTimeout(timer);
   timeReadout();
   invalidate();
   if (simulation.rate) {
     timer = setTimeout(() => {
-      simulation.advance(performance.now());
-      refreshTime();
-    }, UPDATE_MS);
+      const now = performance.now();
+      simulation.advance(now);
+      refreshTime(now);
+    }, Math.max(0, tick + UPDATE_MS - performance.now()));
   }
+}
+
+function syncView() {
+  view = navigation.view;
+  invalidate();
 }
 
 function setView(next) {
   if (view === next) return;
-  view = next;
-  invalidate();
+  navigation.replace(next);
+  syncView();
 }
 
-function manualView(next) {
+function pointingChanged() {
+  if (!pointing.enabled || pointing.aligning) navigation.resumeManual(pointing.aligning);
+  syncView();
+}
+
+function manualNavigation() {
   pointing.manualNavigation();
-  setView(next);
 }
 
-const reset = () => manualView(initialView());
-const allSky = () => manualView(view.allSky ? initialView() : allSkyView());
+function manualFocus(getView) {
+  const next = getView(view);
+  if (next === view) return false;
+  manualNavigation();
+  navigation.focus(getView(view));
+  syncView();
+  return true;
+}
+
+function reset() {
+  manualNavigation();
+  navigation.reset();
+  syncView();
+}
+
+function allSky() {
+  if (pointing.enabled) pointing.disable();
+  navigation.toggleOverview();
+  syncView();
+}
 
 function showPanel(toggle, restoreFocus = false) {
   if (activeToggle) {
@@ -508,13 +550,15 @@ bodySelect.addEventListener('change', () => {
 for (const [id, fit] of [['centre-body', false], ['zoom-body', true]]) {
   byId(id).addEventListener('click', () => {
     const body = simulation.bodyIndex.get(simulation.selected);
-    const next = focusBody(view, body, fit);
-    if (next !== view) {
-      manualView(next);
+    if (manualFocus(current => focusBody(current, body, fit))) {
       showPanel(null, true);
     }
   });
 }
+byId('camera-mode').addEventListener('change', event => {
+  navigation.select(event.target.value);
+  syncView();
+});
 projectionSelect.addEventListener('change', () => setView(changeProjection(view, projectionSelect.value)));
 for (const control of Object.values(layerControls)) control.addEventListener('change', invalidate);
 function updateMagnitude() {
@@ -544,10 +588,8 @@ centreResult.addEventListener('click', () => {
   const body = simulation.bodyIndex.get(id);
   const direction = simulation.directionFor(id);
   if (!direction) return;
-  const next = body ? focusBody(view, body) : direction[2] >= 0 ? centreDirection(view, direction) : view;
-  if (next === view) return;
-  manualView(next);
-  showPanel(null, true);
+  if (manualFocus(current => body ? focusBody(current, body)
+    : direction[2] >= 0 ? centreDirection(current, direction) : current)) showPanel(null, true);
 });
 byId('pointing-enable').addEventListener('click', () => {
   if (pointing.enabled) pointing.disable();
@@ -571,7 +613,9 @@ byId('clear-selection').addEventListener('click', () => {
 });
 attachInteraction(canvas, {
   readView: () => view, setView, reset, allSky,
-  manualNavigation: () => pointing.manualNavigation(),
+  manualNavigation,
+  groundMode: () => navigation.ground,
+  panView: (...args) => navigation.pan(...args),
   holdsZoomCentre: () => pointing.holdsZoomCentre,
   pick: (x, y) => {
     const { width, height } = canvas.getBoundingClientRect();

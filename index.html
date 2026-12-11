@@ -47,6 +47,13 @@
         </div>
         <div class="quick-readout">
           <time id="utc"></time>
+          <button id="play" class="icon-button" type="button" aria-label="Тоглуулах" title="Тоглуулах">▶</button>
+          <select id="speed" data-label="speed" aria-label="Хурд" aria-describedby="speed-hint">
+            <option value="1">×1</option>
+            <option value="60">×60</option>
+            <option value="360" selected>×360</option>
+            <option value="3600">×3600</option>
+          </select>
           <span id="observer-summary"></span>
         </div>
       </div>
@@ -93,19 +100,12 @@
           </form>
           <div class="playback" role="group" aria-labelledby="time-title">
             <button id="step-back" type="button" data-label="stepBack">−15 min</button>
-            <button id="play" type="button" data-text="play">Тоглуулах</button>
             <button id="step-forward" type="button" data-label="stepForward">+15 min</button>
           </div>
           <div class="playback-options">
             <button id="reverse" type="button" aria-pressed="false"><span aria-hidden="true">↶</span><span data-text="reverse">Ухраах</span></button>
-            <label for="speed" data-text="speed">Хурд</label>
-            <select id="speed">
-              <option value="1">×1</option>
-              <option value="60">×60</option>
-              <option value="360" selected>×360</option>
-              <option value="3600">×3600</option>
-            </select>
           </div>
+          <p id="speed-hint" class="hint" data-text="speedHint">×3600 үед 1 секундэд 1 цаг өнгөрнө.</p>
         </section>
 
         <section class="panel" id="observer-panel" aria-labelledby="observer-title" hidden>
@@ -159,6 +159,11 @@
           </div>
           <label class="field" for="projection" data-text="projection">Тусгал</label>
           <select id="projection"></select>
+          <label class="field camera-field" for="camera-mode" data-text="cameraMode">Удирдлага</label>
+          <select id="camera-mode">
+            <option value="ground" data-text="groundMode">Газраас харах</option>
+            <option value="free" data-text="freeMode">Чөлөөтэй эргүүлэх</option>
+          </select>
           <div class="field" id="fov-label" data-text="fov">Харах өнцөг</div>
           <div class="zoom" role="group" aria-labelledby="fov-label">
             <button id="zoom-out" type="button" data-label="zoomOut">−</button>

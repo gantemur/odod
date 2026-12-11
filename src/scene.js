@@ -17,9 +17,9 @@ export const knownDirections = Object.freeze([
   { id: 'D-B', direction: fromHorizon(-30 * DEG, 135 * DEG), magnitude: 1 },
 ]);
 
-export function syntheticScene(count = 1000, seed = 0x0d0d) {
+export function syntheticSamples(count = 1000, seed = 0x0d0d) {
   const random = randomGenerator(seed);
-  const samples = Array.from({ length: count }, (_, i) => {
+  return Array.from({ length: count }, (_, i) => {
     const z = 2 * random() - 1;
     const azimuth = TAU * random();
     const horizontal = Math.sqrt((1 - z) * (1 + z));
@@ -29,7 +29,10 @@ export function syntheticScene(count = 1000, seed = 0x0d0d) {
       magnitude: 0.3 + 6.2 * random() ** 0.38,
     };
   });
-  return [...knownDirections, ...samples];
+}
+
+export function syntheticScene(count, seed) {
+  return [...knownDirections, ...syntheticSamples(count, seed)];
 }
 
 export const cardinals = [

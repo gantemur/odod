@@ -73,6 +73,8 @@ export function attachInteraction(canvas, { readView, setView, pick, reset, allS
       setView(zoom(readView(), width, height, 0.82));
     } else if (event.key === '-') {
       setView(zoom(readView(), width, height, 1 / 0.82));
+    } else if (event.key === 'Enter') {
+      pick(...center);
     } else if (event.key === 'Home') {
       reset();
     } else if (event.key.toLowerCase() === 'a') {

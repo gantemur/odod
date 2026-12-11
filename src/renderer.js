@@ -1,3 +1,4 @@
+import { BackgroundRays } from './background.js';
 import { traceCurve } from './geometry/curves.js';
 import { clamp } from './geometry/sphere.js';
 import { directionAt, pixelOf, viewport } from './geometry/view.js';
@@ -17,11 +18,25 @@ export function surfaceAt(view, port, x, y) {
   return direction[2] < 0 ? 'ground' : 'sky';
 }
 
+// The array form is used by the fixed ENU geometry fixtures.
 export function projectPoints(scene, view, port) {
   const visible = [];
-  for (const object of scene) {
-    if (object.direction[2] < 0) continue;
-    const xy = pixelOf(view, port, object.direction);
+  const catalogue = scene.catalogue ?? scene;
+  const packed = scene.directions;
+  const reusable = [0, 0, 0];
+  for (let i = 0; i < catalogue.length; i++) {
+    const object = catalogue[i];
+    let direction = object.direction;
+    if (packed) {
+      const index = i * 3;
+      if (packed[index + 2] < 0) continue;
+      reusable[0] = packed[index];
+      reusable[1] = packed[index + 1];
+      reusable[2] = packed[index + 2];
+      direction = reusable;
+    }
+    if (direction[2] < 0) continue;
+    const xy = pixelOf(view, port, direction);
     if (xy && xy[0] >= 0 && xy[0] <= port.width && xy[1] >= 0 && xy[1] <= port.height) {
       visible.push({ object, x: xy[0], y: xy[1] });
     }
@@ -29,14 +44,38 @@ export function projectPoints(scene, view, port) {
   return visible;
 }
 
+export function pickPoint(scene, view, port, x, y) {
+  if (x < 0 || x > port.width || y < 0 || y > port.height) return null;
+  let result = null;
+  let best = 11;
+  for (const point of projectPoints(scene, view, port)) {
+    const distance = Math.hypot(x - point.x, y - point.y);
+    if (distance < best) {
+      best = distance;
+      result = point.object.id;
+    }
+  }
+  return result;
+}
+
+function pointStyle(object) {
+  const brightness = 10 ** (-0.2 * object.magnitude);
+  const opacity = Math.min(1, 0.27 + 1.05 * brightness);
+  return {
+    radius: 0.38 + 2.35 * brightness,
+    halo: brightness > 0.43 ? `rgba(155,210,251,${brightness * 0.13})` : null,
+    fill: object.colour ?? `rgba(220,238,255,${opacity})`,
+    alpha: object.colour ? opacity : 1,
+  };
+}
+
 export class Renderer {
-  constructor(canvas, scene) {
+  constructor(canvas) {
     this.canvas = canvas;
     this.context = canvas.getContext('2d', { alpha: false });
     this.background = canvas.ownerDocument.createElement('canvas');
     this.backgroundContext = this.background.getContext('2d');
-    this.scene = scene;
-    this.visible = [];
+    this.rays = new BackgroundRays();
   }
 
   resize(width, height, dpr) {
@@ -49,44 +88,19 @@ export class Renderer {
   }
 
   paintBackground(view, port) {
-    const { width, height } = port;
-    const cached = this.backgroundView;
-    if (!cached || cached.view !== view || cached.width !== width || cached.height !== height) {
-      const reduction = Math.min(1, 380 / Math.max(width, height));
-      const w = Math.max(1, Math.round(width * reduction));
-      const h = Math.max(1, Math.round(height * reduction));
-      this.background.width = w;
-      this.background.height = h;
-      const image = this.backgroundContext.createImageData(w, h);
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const px = (x + 0.5) * width / w;
-          const py = (y + 0.5) * height / h;
-          const direction = directionAt(view, port, px, py);
-          const i = 4 * (y * w + x);
-          if (!direction || (view.allSky && direction[2] < 0)) {
-            image.data[i] = 7;
-            image.data[i + 1] = 15;
-            image.data[i + 2] = 23;
-          } else if (direction[2] < 0) {
-            const light = 1 + direction[2];
-            image.data[i] = 11 + 5 * light;
-            image.data[i + 1] = 22 + 8 * light;
-            image.data[i + 2] = 29 + 9 * light;
-          } else {
-            const haze = (1 - direction[2]) ** 2;
-            const glow = Math.max(0, 1 - Math.hypot(x / w - 0.61, y / h - 0.37));
-            image.data[i] = 8 + 12 * haze + 4 * glow;
-            image.data[i + 1] = 22 + 22 * haze + 6 * glow;
-            image.data[i + 2] = 36 + 27 * haze + 12 * glow;
-          }
-          image.data[i + 3] = 255;
-        }
-      }
-      this.backgroundContext.putImageData(image, 0, 0);
-      this.backgroundView = { view, width, height };
+    const rebuilt = this.rays.update(port);
+    const { width, height } = this.rays;
+    if (!this.image || this.image.width !== width || this.image.height !== height) {
+      this.background.width = width;
+      this.background.height = height;
+      this.image = this.backgroundContext.createImageData(width, height);
     }
-    this.context.drawImage(this.background, 0, 0, width, height);
+    if (rebuilt || this.backgroundView !== view) {
+      this.rays.fill(view, this.image.data);
+      this.backgroundContext.putImageData(this.image, 0, 0);
+      this.backgroundView = view;
+    }
+    this.context.drawImage(this.background, 0, 0, port.width, port.height);
   }
 
   strokeCurve(curve, view, port) {
@@ -101,14 +115,14 @@ export class Renderer {
     ctx.stroke();
   }
 
-  draw(view, options, metrics) {
+  draw(view, scene, options, metrics) {
     const { width, height, context: ctx } = this;
     if (!width || !height) return;
     const start = metrics && performance.now();
     const port = viewport(view, width, height);
     this.paintBackground(view, port);
     const backdrop = metrics && performance.now();
-    this.visible = projectPoints(this.scene, view, port);
+    const visible = projectPoints(scene, view, port);
     const projected = metrics && performance.now();
 
     if (options.grid) {
@@ -120,21 +134,27 @@ export class Renderer {
     ctx.lineWidth = 1;
     this.strokeCurve(horizon, view, port);
 
-    const selected = this.visible.find(item => item.object.id === options.selected);
-    for (const { object, x, y } of this.visible) {
-      const flux = 10 ** (-0.4 * object.magnitude);
-      const brightness = Math.sqrt(flux);
-      const radius = 0.38 + 2.35 * brightness;
-      if (brightness > 0.43) {
-        ctx.fillStyle = `rgba(155,210,251,${brightness * 0.13})`;
+    if (this.catalogue !== scene.catalogue) {
+      this.catalogue = scene.catalogue;
+      this.styles = new Map(scene.catalogue.map(object => [object.id, pointStyle(object)]));
+    }
+    let selected;
+    for (const point of visible) {
+      const { object, x, y } = point;
+      if (object.id === options.selected) selected = point;
+      const { radius, halo, fill, alpha } = this.styles.get(object.id);
+      if (halo) {
+        ctx.fillStyle = halo;
         ctx.beginPath();
         ctx.arc(x, y, radius + 2.2, 0, 2 * Math.PI);
         ctx.fill();
       }
-      ctx.fillStyle = `rgba(220,238,255,${Math.min(1, 0.27 + 1.05 * brightness)})`;
+      ctx.fillStyle = fill;
+      if (alpha !== 1) ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, 2 * Math.PI);
       ctx.fill();
+      if (alpha !== 1) ctx.globalAlpha = 1;
     }
     if (selected) {
       ctx.strokeStyle = '#f1c994';
@@ -170,21 +190,9 @@ export class Renderer {
         projection: projected - backdrop,
         drawing: done - projected,
         total: done - start,
-        visible: this.visible.length,
+        visible: visible.length,
       });
     }
   }
 
-  pick(x, y) {
-    let result;
-    let best = 11;
-    for (const point of this.visible) {
-      const distance = Math.hypot(x - point.x, y - point.y);
-      if (distance < best) {
-        best = distance;
-        result = point.object;
-      }
-    }
-    return result;
-  }
 }

@@ -1,29 +1,50 @@
 import { projections } from './geometry/projection.js';
 import { DEG, toHorizon } from './geometry/sphere.js';
-import { allSkyView, changeProjection, initialView, zoom } from './geometry/view.js';
+import { allSkyView, changeProjection, initialView, viewport, zoom } from './geometry/view.js';
 import { attachInteraction } from './interaction.js';
-import { Renderer } from './renderer.js';
-import { syntheticScene } from './scene.js';
+import { createSyntheticProvider } from './provider.js';
+import { pickPoint, Renderer } from './renderer.js';
+import { parseUTC, readObserver, Simulation, STEP_MS, UPDATE_MS } from './simulation.js';
 
 const copy = {
   mn: {
     title: 'Одот тэнгэр', viewer: 'Тэнгэрийн бөмбөрцөг', language: 'Хэл',
-    demo: 'Зохиомол өгөгдөл · Бодит тэнгэрийн зураг биш',
-    controls: 'Тохиргоо', projection: 'Тусгал', fov: 'Харах өнцөг', grid: 'Хаяалбарын тор',
+    demo: 'Зохиомол тэнгэр · Бодит байрлал биш',
+    time: 'Цаг', utcTime: 'Цаг (UTC)', date: 'Огноо', clock: 'Цаг (UTC)',
+    apply: 'Хэрэглэх', now: 'Одоо', play: 'Тоглуулах', pause: 'Түр зогсоох', reverse: 'Ухраах',
+    speed: 'Хурд', stepBack: '15 минут ухрах', stepForward: '15 минут урагшлах', minute: 'мин',
+    observer: 'Байршил', latitude: 'Өргөрөг (°)', longitude: 'Уртраг (°)',
+    observerHint: 'Өргөрөг −90°–90°. Зүүн уртраг эерэг.',
+    observerError: 'Өргөрөг, уртрагаа аравтын бутархайгаар зөв оруулна уу.',
+    timeError: '1900–2100 оны хооронд хүчинтэй UTC огноо, цаг оруулна уу.',
+    view: 'Харагдац', projection: 'Тусгал', fov: 'Харах өнцөг', grid: 'Хаяалбарын тор',
     allSky: 'Бүтэн тэнгэр', reset: 'Эхлэл', centre: 'Төв', altitude: 'Өндөр', azimuth: 'Азимут',
-    zoomIn: 'Ойртуулах', zoomOut: 'Холдуулах',
-    hints: 'Чирж харна. Дугуйгаар эсвэл хоёр хуруугаар ойртуулна. Сум, +, − товч ажиллана.',
+    zoomIn: 'Ойртуулах', zoomOut: 'Холдуулах', close: 'Хаах',
+    fullWindow: 'Цонх дүүргэх', exitFull: 'Цонх дүүргэх горимоос гарах',
+    visible: 'Харагдаж байна', below: 'Хаяанаас доор', outside: 'Дүрсний гадна',
+    clearSelection: 'Сонголтыг цуцлах',
+    hints: 'Чирж харна. Дугуй эсвэл хоёр хуруугаар томруулна. Сум, +, − товч ажиллана. Enter төвд ойр биетийг сонгоно.',
     north: 'Х', east: 'З', south: 'Ө', west: 'Б',
     gnomonic: 'Гномон', stereographic: 'Стереограф', equidistant: 'Тэнцүү зайт',
     orthographic: 'Ортограф', 'equal-area': 'Тэнцүү талбайт',
   },
   en: {
     title: 'Odod', viewer: 'Celestial sphere', language: 'Language',
-    demo: 'Synthetic demonstration data · Illustrative sky',
-    controls: 'View controls', projection: 'Projection', fov: 'Field of view', grid: 'Horizon grid',
-    allSky: 'All sky', reset: 'Reset', centre: 'Centre', altitude: 'Altitude', azimuth: 'Azimuth',
-    zoomIn: 'Zoom in', zoomOut: 'Zoom out',
-    hints: 'Drag to look around. Scroll or pinch to zoom. Arrow keys and + / − work on the chart.',
+    demo: 'Synthetic sky · Demonstration only',
+    time: 'Time', utcTime: 'Time (UTC)', date: 'Date', clock: 'Time (UTC)',
+    apply: 'Apply', now: 'Now', play: 'Play', pause: 'Pause', reverse: 'Reverse',
+    speed: 'Speed', stepBack: 'Step back 15 minutes', stepForward: 'Step forward 15 minutes', minute: 'min',
+    observer: 'Observer', latitude: 'Latitude (°)', longitude: 'Longitude (°)',
+    observerHint: 'Latitude −90° to 90°. Longitude is positive east.',
+    observerError: 'Enter a valid latitude and longitude in decimal degrees.',
+    timeError: 'Enter a valid UTC date and time from 1900 through 2100.',
+    view: 'View', projection: 'Projection', fov: 'Field of view', grid: 'Horizon grid',
+    allSky: 'All sky', reset: 'Reset view', centre: 'Centre', altitude: 'Altitude', azimuth: 'Azimuth',
+    zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
+    fullWindow: 'Fill window', exitFull: 'Exit full-window view',
+    visible: 'In view', below: 'Below horizon', outside: 'Outside view',
+    clearSelection: 'Clear selection',
+    hints: 'Drag to look around. Scroll or pinch to zoom. Use arrow keys and + / − on the chart. Enter selects near the centre.',
     north: 'N', east: 'E', south: 'S', west: 'W',
     gnomonic: 'Gnomonic', stereographic: 'Stereographic', equidistant: 'Equidistant',
     orthographic: 'Orthographic', 'equal-area': 'Equal-area',
@@ -32,43 +53,85 @@ const copy = {
 
 const byId = id => document.getElementById(id);
 const canvas = byId('sky');
-const renderer = new Renderer(canvas, syntheticScene());
+const renderer = new Renderer(canvas);
+const simulation = new Simulation(createSyntheticProvider());
 const languageSelect = byId('language');
 const projectionSelect = byId('projection');
 const gridCheckbox = byId('grid');
 const allSkyButton = byId('all-sky');
+const fullWindowButton = byId('full-window');
+const toggles = [...document.querySelectorAll('[aria-controls]')];
+const dateInput = byId('date');
+const clockInput = byId('clock');
+const latitude = byId('latitude');
+const longitude = byId('longitude');
 let view = initialView();
-let selected;
-let language = 'mn';
+let labels = copy.mn;
 let frame = 0;
+let timer;
+let activeToggle;
+let dirtyTime = false;
+let direction = 1;
 
-function degrees(angle, digits = 1) {
-  return angle === null ? '—' : `${(angle / DEG).toFixed(digits)}°`;
+function text(element, value) {
+  if (element.textContent !== value) element.textContent = value;
 }
 
-function coordinates(direction) {
-  const { altitude, azimuth } = toHorizon(direction);
-  return `${copy[language].altitude} ${degrees(altitude)} · ${copy[language].azimuth} ${degrees(azimuth)}`;
+function degrees(angle) {
+  return angle === null ? '—' : `${(angle / DEG).toFixed(1)}°`;
+}
+
+function coordinates({ altitude, azimuth }) {
+  return `${labels.altitude} ${degrees(altitude)} · ${labels.azimuth} ${degrees(azimuth)}`;
+}
+
+function timeReadout() {
+  const iso = new Date(simulation.timeMs).toISOString();
+  const [date, dateTime] = iso.split('T');
+  const clock = dateTime.slice(0, 8);
+  byId('utc').dateTime = iso;
+  text(byId('utc'), `${date} ${clock} UTC`);
+  if (!dirtyTime) {
+    if (dateInput.value !== date) dateInput.value = date;
+    if (clockInput.value !== clock) clockInput.value = clock;
+  }
+  text(byId('play'), simulation.rate ? labels.pause : labels.play);
+  byId('reverse').setAttribute('aria-pressed', direction < 0);
 }
 
 function redraw() {
   frame = 0;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-  renderer.resize(rect.width, rect.height, window.devicePixelRatio);
-  renderer.draw(view, { grid: gridCheckbox.checked, labels: copy[language], selected: selected?.id });
+  const { width, height } = canvas.getBoundingClientRect();
+  if (width <= 0 || height <= 0) return;
+  renderer.resize(width, height, window.devicePixelRatio);
+  renderer.draw(view, simulation.snapshot, { grid: gridCheckbox.checked, labels, selected: simulation.selected });
   projectionSelect.value = view.projectionId;
-  byId('angle').value = degrees(view.fov, 0);
+  text(byId('angle'), `${(view.fov / DEG).toFixed(0)}°`);
   allSkyButton.setAttribute('aria-pressed', view.allSky);
-  byId('center-value').textContent = coordinates(view.camera.f);
-  const selection = byId('selection');
-  selection.hidden = !selected;
-  const description = selected ? `${selected.id} · ${coordinates(selected.direction)}` : '';
-  if (selection.value !== description) selection.value = description;
+  text(byId('center-value'), coordinates(toHorizon(view.camera.f)));
+  const selection = simulation.selection(view, viewport(view, width, height));
+  byId('selection').hidden = !selection;
+  if (selection) {
+    const { object, status } = selection;
+    text(byId('selection-id'), `${object.name ?? object.id} · ${labels[status]}`);
+    text(byId('selection-coordinates'), ` · ${coordinates(selection)}`);
+  }
 }
 
 function invalidate() {
   if (!frame) frame = requestAnimationFrame(redraw);
+}
+
+function refreshTime() {
+  clearTimeout(timer);
+  timeReadout();
+  invalidate();
+  if (simulation.rate) {
+    timer = setTimeout(() => {
+      simulation.advance(performance.now());
+      refreshTime();
+    }, UPDATE_MS);
+  }
 }
 
 function setView(next) {
@@ -77,33 +140,146 @@ function setView(next) {
   invalidate();
 }
 
-function reset() {
-  selected = undefined;
-  setView(initialView());
+const reset = () => setView(initialView());
+const allSky = () => setView(view.allSky ? initialView() : allSkyView());
+
+function showPanel(toggle, restoreFocus = false) {
+  if (activeToggle) {
+    activeToggle.setAttribute('aria-expanded', 'false');
+    byId(activeToggle.getAttribute('aria-controls')).hidden = true;
+    if (restoreFocus) activeToggle.focus({ preventScroll: true });
+  }
+  activeToggle = toggle;
+  if (toggle) {
+    const panel = byId(toggle.getAttribute('aria-controls'));
+    toggle.setAttribute('aria-expanded', 'true');
+    panel.hidden = false;
+    panel.querySelector('h3').focus({ preventScroll: true });
+  }
 }
 
-function allSky() {
-  setView(view.allSky ? initialView() : allSkyView());
+function showFullWindow(enabled) {
+  document.body.classList.toggle('is-full', enabled);
+  fullWindowButton.setAttribute('aria-pressed', enabled);
+  fullWindowButton.setAttribute('aria-label', enabled ? labels.exitFull : labels.fullWindow);
+  fullWindowButton.title = enabled ? labels.exitFull : labels.fullWindow;
+  invalidate();
+}
+
+function setObserverFields() {
+  const { latDeg, lonDeg } = simulation.observer;
+  latitude.value = latDeg;
+  longitude.value = lonDeg;
+  text(byId('observer-summary'), `${latDeg}°, ${lonDeg}°`);
+}
+
+function showError(id, key, fields, active) {
+  const element = byId(id);
+  element.hidden = !active;
+  text(element, active ? labels[key] : '');
+  for (const field of fields) {
+    if (active) field.setAttribute('aria-invalid', 'true');
+    else field.removeAttribute('aria-invalid');
+  }
 }
 
 function localize() {
-  language = languageSelect.value;
-  const labels = copy[language];
+  const language = languageSelect.value;
+  labels = copy[language];
   document.documentElement.lang = language;
   document.title = language === 'mn' ? 'Одот тэнгэр · Odod' : 'Odod · Celestial sphere';
-  for (const element of document.querySelectorAll('[data-text]')) {
-    element.textContent = labels[element.dataset.text];
-  }
+  for (const element of document.querySelectorAll('[data-text]')) text(element, labels[element.dataset.text]);
   for (const element of document.querySelectorAll('[data-label]')) {
     element.setAttribute('aria-label', labels[element.dataset.label]);
   }
-  for (const option of projectionSelect.options) option.textContent = labels[option.value];
-  invalidate();
+  for (const option of projectionSelect.options) text(option, labels[option.value]);
+  for (const [id, sign] of [['step-back', '−'], ['step-forward', '+']]) {
+    text(byId(id), `${sign}15 ${labels.minute}`);
+  }
+  if (!byId('time-error').hidden) text(byId('time-error'), labels.timeError);
+  if (!byId('observer-error').hidden) text(byId('observer-error'), labels.observerError);
+  showFullWindow(document.body.classList.contains('is-full'));
+  timeReadout();
+}
+
+function editTime() {
+  dirtyTime = true;
+  simulation.setRate(0, performance.now());
+  refreshTime();
+}
+
+function timeAction(action) {
+  dirtyTime = false;
+  action();
+  showError('time-error', 'timeError', [dateInput, clockInput], false);
+  refreshTime();
+}
+
+function playbackRate() {
+  return direction * Number(byId('speed').value);
 }
 
 for (const id of Object.keys(projections)) projectionSelect.add(new Option('', id));
 languageSelect.value = 'mn';
 languageSelect.addEventListener('change', localize);
+for (const toggle of toggles) {
+  toggle.addEventListener('click', () => {
+    if (activeToggle === toggle) showPanel(null, true);
+    else showPanel(toggle);
+  });
+}
+for (const button of document.querySelectorAll('.close-panel')) {
+  button.addEventListener('click', () => showPanel(null, true));
+}
+fullWindowButton.addEventListener('click', () => showFullWindow(!document.body.classList.contains('is-full')));
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (activeToggle) showPanel(null, true);
+  else if (document.body.classList.contains('is-full')) {
+    showFullWindow(false);
+    fullWindowButton.focus({ preventScroll: true });
+  } else return;
+  event.preventDefault();
+});
+dateInput.addEventListener('input', editTime);
+clockInput.addEventListener('input', editTime);
+byId('time-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const timeMs = parseUTC(dateInput.value, clockInput.value);
+  if (timeMs === null) showError('time-error', 'timeError', [dateInput, clockInput], true);
+  else timeAction(() => simulation.setTime(timeMs));
+});
+byId('now').addEventListener('click', () => timeAction(() => simulation.setNow(Date.now())));
+for (const [id, delta] of [['step-back', -STEP_MS], ['step-forward', STEP_MS]]) {
+  byId(id).addEventListener('click', () => timeAction(() => simulation.step(delta, performance.now())));
+}
+byId('play').addEventListener('click', () => timeAction(() => {
+  simulation.setRate(simulation.rate ? 0 : playbackRate(), performance.now());
+}));
+byId('reverse').addEventListener('click', () => {
+  direction *= -1;
+  if (simulation.rate) simulation.setRate(playbackRate(), performance.now());
+  refreshTime();
+});
+byId('speed').addEventListener('change', () => {
+  if (simulation.rate) simulation.setRate(playbackRate(), performance.now());
+  refreshTime();
+});
+byId('observer-form').addEventListener('submit', event => {
+  event.preventDefault();
+  let observer;
+  try {
+    observer = readObserver(latitude.value, longitude.value, simulation.observer.heightM);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    showError('observer-error', 'observerError', [latitude, longitude], true);
+    return;
+  }
+  simulation.setObserver(observer, performance.now());
+  showError('observer-error', 'observerError', [latitude, longitude], false);
+  setObserverFields();
+  refreshTime();
+});
 projectionSelect.addEventListener('change', () => setView(changeProjection(view, projectionSelect.value)));
 gridCheckbox.addEventListener('change', invalidate);
 allSkyButton.addEventListener('click', allSky);
@@ -114,10 +290,20 @@ for (const [id, factor] of [['zoom-in', 0.82], ['zoom-out', 1 / 0.82]]) {
     setView(zoom(view, width, height, factor));
   });
 }
+byId('clear-selection').addEventListener('click', () => {
+  simulation.select(null);
+  canvas.focus({ preventScroll: true });
+  invalidate();
+});
 attachInteraction(canvas, {
   readView: () => view, setView, reset, allSky,
-  pick: (x, y) => { selected = renderer.pick(x, y); invalidate(); },
+  pick: (x, y) => {
+    const { width, height } = canvas.getBoundingClientRect();
+    simulation.select(pickPoint(simulation.snapshot, view, viewport(view, width, height), x, y));
+    invalidate();
+  },
 });
 new ResizeObserver(invalidate).observe(canvas);
 window.addEventListener('resize', invalidate);
+setObserverFields();
 localize();

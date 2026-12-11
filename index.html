@@ -2,69 +2,133 @@
 <html lang="mn">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b141e">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./styles/viewer.css">
   <title>Одот тэнгэр · Odod</title>
 </head>
 <body>
-  <header class="masthead">
-    <div class="shell masthead-inner">
-      <div class="wordmark"><span class="symbol" aria-hidden="true">✦</span><span data-text="title">Одот тэнгэр</span></div>
+  <div class="shell">
+    <header class="masthead">
+      <h1 class="wordmark"><span class="symbol" aria-hidden="true">✦</span><span data-text="title">Одот тэнгэр</span></h1>
+      <p id="demo"><span class="dot" aria-hidden="true"></span><span data-text="demo">Зохиомол тэнгэр · Бодит байрлал биш</span></p>
       <label class="language"><span class="sr-only" data-text="language">Хэл</span>
         <select id="language">
           <option value="mn" lang="mn">Монгол</option>
           <option value="en" lang="en">English</option>
         </select>
       </label>
-    </div>
-  </header>
+      <button id="full-window" class="icon-button" type="button" aria-pressed="false"><span aria-hidden="true">⤢</span></button>
+    </header>
 
-  <main class="shell">
-    <div class="intro">
-      <h1 data-text="viewer">Тэнгэрийн бөмбөрцөг</h1>
-      <p id="demo"><span class="dot" aria-hidden="true"></span><span data-text="demo">Зохиомол өгөгдөл · Бодит тэнгэрийн зураг биш</span></p>
-    </div>
-
-    <div class="workspace">
-      <section class="chart" aria-labelledby="chart-title">
-        <h2 id="chart-title" class="sr-only" data-text="viewer">Тэнгэрийн бөмбөрцөг</h2>
-        <div class="surface">
-          <canvas id="sky" tabindex="0" aria-labelledby="chart-title" aria-describedby="demo hints"></canvas>
-          <span class="reticle" aria-hidden="true"></span>
+    <main class="viewer" aria-labelledby="chart-title">
+      <h2 id="chart-title" class="sr-only" data-text="viewer">Тэнгэрийн бөмбөрцөг</h2>
+      <div class="toolbar">
+        <div class="quick-controls">
+          <button id="time-toggle" type="button" aria-controls="time-panel" aria-expanded="false">
+            <span aria-hidden="true">◷</span><span data-text="time">Цаг</span>
+          </button>
+          <button id="observer-toggle" type="button" aria-controls="observer-panel" aria-expanded="false">
+            <span aria-hidden="true">⊕</span><span data-text="observer">Байршил</span>
+          </button>
+          <button id="view-toggle" type="button" aria-controls="view-panel" aria-expanded="false">
+            <span aria-hidden="true">☷</span><span data-text="view">Харагдац</span>
+          </button>
         </div>
-        <div class="readout">
-          <div class="centre"><span data-text="centre">Төв</span><span id="center-value"></span></div>
-          <output id="selection" role="status" hidden></output>
+        <div class="quick-readout">
+          <time id="utc"></time>
+          <span id="observer-summary"></span>
         </div>
-      </section>
+      </div>
 
-      <aside class="controls" aria-labelledby="controls-title">
-        <h2 id="controls-title" data-text="controls">Тохиргоо</h2>
-        <label class="field" for="projection" data-text="projection">Тусгал</label>
-        <select id="projection"></select>
+      <div class="panel-anchor">
+        <section class="panel" id="time-panel" aria-labelledby="time-title" hidden>
+          <div class="panel-header">
+            <h3 id="time-title" tabindex="-1" data-text="utcTime">Цаг (UTC)</h3>
+            <button type="button" class="icon-button close-panel" data-label="close" aria-label="Хаах">×</button>
+          </div>
+          <form id="time-form">
+            <div class="form-fields">
+              <label><span data-text="date">Огноо</span><input id="date" type="date" min="1900-01-01" max="2100-12-31" required></label>
+              <label><span data-text="clock">Цаг (UTC)</span><input id="clock" type="time" step="1" required></label>
+            </div>
+            <div class="button-row">
+              <button type="submit" data-text="apply">Хэрэглэх</button>
+              <button id="now" type="button" data-text="now">Одоо</button>
+            </div>
+            <p class="form-error" id="time-error" role="alert" hidden></p>
+          </form>
+          <div class="playback" role="group" aria-labelledby="time-title">
+            <button id="step-back" type="button" data-label="stepBack">−15 min</button>
+            <button id="play" type="button" data-text="play">Тоглуулах</button>
+            <button id="step-forward" type="button" data-label="stepForward">+15 min</button>
+          </div>
+          <div class="playback-options">
+            <button id="reverse" type="button" aria-pressed="false"><span aria-hidden="true">↶</span><span data-text="reverse">Ухраах</span></button>
+            <label for="speed" data-text="speed">Хурд</label>
+            <select id="speed">
+              <option value="60">×60</option>
+              <option value="360" selected>×360</option>
+              <option value="3600">×3600</option>
+            </select>
+          </div>
+        </section>
 
-        <div class="field" id="fov-label" data-text="fov">Харах өнцөг</div>
-        <div class="zoom" role="group" aria-labelledby="fov-label">
-          <button id="zoom-out" type="button" data-label="zoomOut">−</button>
-          <output id="angle" aria-labelledby="fov-label"></output>
-          <button id="zoom-in" type="button" data-label="zoomIn">+</button>
+        <section class="panel" id="observer-panel" aria-labelledby="observer-title" hidden>
+          <div class="panel-header">
+            <h3 id="observer-title" tabindex="-1" data-text="observer">Байршил</h3>
+            <button type="button" class="icon-button close-panel" data-label="close" aria-label="Хаах">×</button>
+          </div>
+          <form id="observer-form" novalidate>
+            <div class="form-fields">
+              <label><span data-text="latitude">Өргөрөг (°)</span><input id="latitude" type="text" inputmode="decimal" required></label>
+              <label><span data-text="longitude">Уртраг (°)</span><input id="longitude" type="text" inputmode="decimal" required></label>
+            </div>
+            <p id="observer-hint" class="hint" data-text="observerHint">Өргөрөг −90°–90°. Зүүн уртраг эерэг.</p>
+            <p class="form-error" id="observer-error" role="alert" hidden></p>
+            <div class="button-row"><button type="submit" data-text="apply">Хэрэглэх</button></div>
+          </form>
+        </section>
+
+        <section class="panel" id="view-panel" aria-labelledby="view-title" hidden>
+          <div class="panel-header">
+            <h3 id="view-title" tabindex="-1" data-text="view">Харагдац</h3>
+            <button type="button" class="icon-button close-panel" data-label="close" aria-label="Хаах">×</button>
+          </div>
+          <label class="field" for="projection" data-text="projection">Тусгал</label>
+          <select id="projection"></select>
+          <div class="field" id="fov-label" data-text="fov">Харах өнцөг</div>
+          <div class="zoom" role="group" aria-labelledby="fov-label">
+            <button id="zoom-out" type="button" data-label="zoomOut">−</button>
+            <span id="angle"></span>
+            <button id="zoom-in" type="button" data-label="zoomIn">+</button>
+          </div>
+          <label class="grid-row">
+            <span data-text="grid">Хаяалбарын тор</span>
+            <input type="checkbox" id="grid" checked>
+          </label>
+          <div class="button-row">
+            <button id="all-sky" type="button" aria-pressed="false"><span aria-hidden="true">◎</span><span data-text="allSky">Бүтэн тэнгэр</span></button>
+            <button id="reset" type="button"><span aria-hidden="true">↺</span><span data-text="reset">Эхлэл</span></button>
+          </div>
+          <p id="hints" class="hint" data-text="hints">Чирж харна. Дугуй эсвэл хоёр хуруугаар томруулна. Сум, +, − товч ажиллана.</p>
+        </section>
+      </div>
+
+      <div class="surface">
+        <canvas id="sky" tabindex="0" aria-labelledby="chart-title" aria-describedby="demo hints"></canvas>
+        <span class="reticle" aria-hidden="true"></span>
+      </div>
+      <div class="readout">
+        <div class="centre"><span data-text="centre">Төв</span><span id="center-value"></span></div>
+        <div id="selection" hidden>
+          <div><span id="selection-id" role="status"></span><span id="selection-coordinates"></span></div>
+          <button type="button" class="icon-button" id="clear-selection" data-label="clearSelection">×</button>
         </div>
-
-        <label class="grid-row">
-          <span data-text="grid">Хаяалбарын тор</span>
-          <input type="checkbox" id="grid" checked>
-        </label>
-
-        <div class="actions">
-          <button id="all-sky" type="button" aria-pressed="false"><span aria-hidden="true">◎</span><span data-text="allSky">Бүтэн тэнгэр</span></button>
-          <button id="reset" type="button"><span aria-hidden="true">↺</span><span data-text="reset">Эхлэл</span></button>
-        </div>
-        <p id="hints" data-text="hints">Чирж харна. Дугуйгаар эсвэл хоёр хуруугаар ойртуулна. Сум, +, − товч ажиллана.</p>
-      </aside>
-    </div>
-  </main>
+      </div>
+    </main>
+  </div>
   <script type="module" src="./src/ui.js"></script>
 </body>
 </html>

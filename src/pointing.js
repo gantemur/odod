@@ -14,7 +14,7 @@ function sampleFrom(event, received, origin) {
   let time = Number.isFinite(event.timeStamp) && event.timeStamp > 0 ? event.timeStamp : received;
   if (time >= 1e12) time -= origin;
   if (!Number.isFinite(time) || time < 0 || received - time > STALE_MS || time - received > 50) return null;
-  return { pose, time: Math.min(time, received), received, source };
+  return { pose, time, received, source };
 }
 
 function compassFrom(event) {
@@ -50,7 +50,7 @@ export class PhonePointing {
   }
 
   get fresh() {
-    return this.phase === 'live' && this.environment.performance.now() - this.lastReceived < STALE_MS;
+    return this.phase === 'live' && this.environment.performance.now() - this.filter.received < STALE_MS;
   }
 
   async enable() {
@@ -158,7 +158,7 @@ export class PhonePointing {
 
   accept(sample) {
     const previous = this.filter.source;
-    if (!this.filter.push(sample.pose, sample.time, sample.source)) return;
+    if (!this.filter.push(sample.pose, sample.time, sample.source, sample.received)) return;
     if (!previous) {
       this.environment.clearTimeout(this.firstTimer);
       this.environment.clearTimeout(this.choiceTimer);
@@ -174,7 +174,6 @@ export class PhonePointing {
     const screen = this.readScreen();
     const changed = previous !== sample.source || this.screen.source !== screen.source ||
       this.compass?.heading !== sample.compass?.heading || this.compass?.accuracy !== sample.compass?.accuracy;
-    this.lastReceived = sample.received;
     this.compass = sample.compass;
     this.screen = screen;
     const wasLive = this.phase === 'live';
@@ -186,7 +185,7 @@ export class PhonePointing {
   watchdog() {
     const clock = this.environment;
     const check = () => {
-      const remaining = STALE_MS - (clock.performance.now() - this.lastReceived);
+      const remaining = STALE_MS - (clock.performance.now() - this.filter.received);
       if (remaining > 0) {
         this.staleTimer = clock.setTimeout(check, remaining);
       } else if (this.phase === 'live') {
@@ -195,7 +194,7 @@ export class PhonePointing {
         this.onChange();
       }
     };
-    this.staleTimer = clock.setTimeout(check, STALE_MS);
+    check();
   }
 
   requestPose(quiet = false) {
@@ -204,11 +203,13 @@ export class PhonePointing {
   }
 
   consumeCamera() {
-    if (!this.dirty) return null;
+    if (!this.fresh || this.aligning || (!this.dirty && !this.filter.settling)) return null;
+    const previous = this.filter.pose;
+    this.filter.advance(this.environment.performance.now());
+    if (this.filter.settling) this.onChange();
+    if (!this.dirty && previous === this.filter.pose) return null;
     this.dirty = false;
-    return this.fresh && !this.aligning
-      ? cameraFromPose(this.filter.pose, this.screen.angle, this.alignment)
-      : null;
+    return cameraFromPose(this.filter.pose, this.screen.angle, this.alignment);
   }
 
   align(camera) {
@@ -252,7 +253,6 @@ export class PhonePointing {
     this.candidates?.clear();
     this.filter.reset();
     this.sawInvalid = false;
-    this.lastReceived = null;
     this.screen = this.compass = this.alignment = null;
     this.aligning = this.dirty = this.changedReference = false;
     this.onChange();

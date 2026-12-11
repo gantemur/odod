@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attachInteraction } from '../src/interaction.js';
 import {
-  alignmentFor, cameraFromPose, devicePose, PoseFilter, readScreenAngle,
+  alignmentFor, cameraFromPose, devicePose, PoseFilter, readScreenAngle, SETTLE_DEG, SMOOTH_MS,
 } from '../src/geometry/orientation.js';
 import { cross, DEG, dot, EAST, makeCamera, NORTH, toHorizon, UP } from '../src/geometry/sphere.js';
 import { allSkyView, initialView, pointingView, viewport } from '../src/geometry/view.js';
@@ -111,6 +111,7 @@ test('samples reject missing, nonfinite and out-of-range angles and reset filter
   assert.equal(filter.push(devicePose(1, 90, 0), 5, 'relative'), false);
   assert.equal(filter.push(devicePose(1, 90, 0), 4, 'relative'), false);
   assert.equal(filter.push(devicePose(1, 90, 0), 45, 'relative'), true);
+  filter.advance(85);
   const heading = angle(cameraFromPose(filter.pose, 0));
   assert.ok(heading < 1 || heading > 359);
   filter.push(devicePose(112, 90, 0), 1000, 'relative');
@@ -149,15 +150,18 @@ test('through zenith the filtered camera remains continuous with an inverted and
 test('a 60-degree synthetic step and a reproducible two-frequency noisy trace quantify smoothing', t => {
   const step = new PoseFilter();
   step.push(devicePose(0, 90, 0), 0, 'relative');
+  const stepAt = 10;
   let p90;
   let at120;
-  for (let time = 10; time <= 600; time += 10) {
+  for (let time = stepAt; time <= 600; time += 10) {
     step.push(devicePose(300, 90, 0), time, 'relative');
     const heading = angle(cameraFromPose(step.pose, 0));
-    if (time === 120) at120 = heading;
-    if (heading >= 54 && p90 === undefined) p90 = time;
+    const elapsed = time - stepAt;
+    if (!elapsed) near(heading, 0);
+    if (elapsed === 120) at120 = heading;
+    if (heading >= 54 && p90 === undefined) p90 = elapsed;
   }
-  near(at120, 60 * (1 - Math.exp(-1)), 0.03);
+  near(at120, 60 * (1 - Math.exp(-1)), 1e-9);
   assert.equal(p90, 280);
   const noise = new PoseFilter();
   const squared = [0, 0];
@@ -175,7 +179,69 @@ test('a 60-degree synthetic step and a reproducible two-frequency noisy trace qu
   }
   const [raw, filtered] = squared.map(sum => Math.sqrt(sum / n));
   assert.ok(filtered < raw / 3);
-  t.diagnostic(`10 ms step sampling: ${at120.toFixed(3)}° at 120 ms, 90% at ${p90} ms. 60 Hz noisy trace RMS: ${raw.toFixed(3)}° raw, ${filtered.toFixed(3)}° filtered`);
+  t.diagnostic(`10 ms step sampling from target arrival: ${at120.toFixed(3)}° at 120 ms, 90% at ${p90} ms. 60 Hz noisy trace RMS: ${raw.toFixed(3)}° raw, ${filtered.toFixed(3)}° filtered`);
+});
+
+test('one final 150-degree sample settles exactly under sparse and irregular frame schedules', t => {
+  const target = devicePose(210, 90, 0);
+  const forward = cameraFromPose(target, 0).f;
+  const limit = SMOOTH_MS * Math.log(150 / SETTLE_DEG);
+  let maximumError = 0;
+  for (const intervals of [[1], [1000 / 60], [7, 42, 16, 67, 11], [400, 800]]) {
+    const filter = new PoseFilter();
+    filter.push(devicePose(0, 90, 0), 100, 'flagged');
+    filter.push(target, 125, 'flagged');
+    near(separation(cameraFromPose(filter.pose, 0).f, forward) / DEG, 150);
+    let elapsed = 0;
+    let i = 0;
+    while (filter.settling) {
+      const dt = intervals[i++ % intervals.length];
+      elapsed += dt;
+      assert.ok(elapsed <= limit + dt);
+      filter.advance(125 + elapsed);
+      const residual = separation(cameraFromPose(filter.pose, 0).f, forward) / DEG;
+      if (filter.settling) {
+        const expected = 150 * Math.exp(-elapsed / SMOOTH_MS);
+        maximumError = Math.max(maximumError, Math.abs(residual - expected));
+        assert.ok(residual > SETTLE_DEG);
+      }
+    }
+    assert.ok(elapsed >= limit);
+    assert.equal(filter.pose, filter.raw);
+    assert.deepEqual(filter.raw, target.map(component => -component));
+  }
+  assert.ok(maximumError < 2e-8, maximumError);
+  t.diagnostic(`150° sparse step: analytic 0.01° crossing ${limit.toFixed(3)} ms; maximum pre-snap residual error ${maximumError.toExponential(4)}°`);
+});
+
+test('causal target changes use ingress time independently of event timestamps and frame cadence', () => {
+  const yaw = heading => devicePose((360 - heading) % 360, 90, 0);
+  const expectedFirst = 110 * (1 - Math.exp(-40 / SMOOTH_MS));
+  const expectedSecond = 25 + (expectedFirst - 25) * Math.exp(-60 / SMOOTH_MS);
+  for (const frames of [[], [12, 34], [10, 10, 13, 20, 26, 47, 49, 50, 50, 57]]) {
+    const filter = new PoseFilter();
+    filter.push(yaw(0), 4, 'flagged', 8);
+    for (const time of frames.filter(time => time <= 10)) filter.advance(time);
+    filter.push(yaw(110), 9, 'flagged', 10);
+    near(angle(cameraFromPose(filter.pose, 0)), 0);
+    for (const time of frames.filter(time => time > 10 && time <= 50)) filter.advance(time);
+    assert.equal(filter.push(yaw(170), 9, 'flagged', 49), false);
+    assert.equal(filter.push(yaw(170), 7, 'flagged', 50), false);
+    filter.push(yaw(25), 15, 'flagged', 50);
+    near(angle(cameraFromPose(filter.pose, 0)), expectedFirst, 1e-10);
+    for (const time of frames.filter(time => time > 50)) filter.advance(time);
+    filter.advance(54); // A frame timestamp older than the filter clock cannot rewind it.
+    filter.advance(110);
+    near(angle(cameraFromPose(filter.pose, 0)), expectedSecond, 1e-10);
+    const settledAt110 = filter.pose;
+    filter.advance(110);
+    assert.equal(filter.pose, settledAt110);
+    filter.push(yaw(150), 600, 'flagged', 111);
+    near(angle(cameraFromPose(filter.pose, 0)), 150);
+    filter.push(yaw(90), 610, 'flagged', 680);
+    near(angle(cameraFromPose(filter.pose, 0)), 90);
+    assert.equal(filter.settling, false);
+  }
 });
 
 function event(type, properties) {
@@ -235,6 +301,128 @@ class FakeWindow extends EventTarget {
   }
 }
 
+function pointingFrames(env) {
+  // Mirrors the viewer's one-pending-frame invalidation, with a manual frame clock.
+  let queued = false;
+  let camera;
+  const tracker = new PhonePointing(env, () => { queued = true; });
+  return {
+    tracker,
+    get queued() { return queued; },
+    get camera() { return camera; },
+    draw() {
+      assert.equal(queued, true);
+      queued = false;
+      const next = tracker.consumeCamera();
+      if (next) camera = next;
+      return next;
+    },
+  };
+}
+
+test('a final event schedules only the frames needed to settle, then freshness expires from ingress', async t => {
+  const env = new FakeWindow();
+  const frames = pointingFrames(env);
+  const { tracker } = frames;
+  await tracker.enable();
+  env.pose('deviceorientationabsolute');
+  vector(frames.draw().f, NORTH);
+  assert.equal(frames.queued, false);
+  env.tick(20);
+  const stamp = env.now + 30;
+  env.pose('deviceorientationabsolute', { alpha: 250, timeStamp: stamp - 1 });
+  env.pose('deviceorientationabsolute', { alpha: 210, timeStamp: stamp });
+  const ingress = env.now;
+  assert.equal(tracker.filter.received, ingress);
+  env.tick(5);
+  env.pose('deviceorientationabsolute', { alpha: 18, timeStamp: stamp });
+  env.pose('deviceorientationabsolute', { alpha: 19, timeStamp: stamp - 2 });
+  assert.equal(tracker.filter.received, ingress);
+  let draws = 0;
+  while (frames.queued && draws < 100) {
+    env.tick(16);
+    assert.ok(frames.draw());
+    draws++;
+  }
+  assert.equal(draws, 72);
+  assert.equal(frames.queued, false);
+  near(angle(frames.camera), 150);
+  assert.equal(tracker.fresh, true);
+  env.tick(ingress + STALE_MS - env.now - 1);
+  assert.equal(frames.queued, false);
+  env.tick(1);
+  assert.equal(tracker.phase, 'stale');
+  assert.equal(frames.draw(), null);
+  assert.equal(frames.queued, false);
+  near(angle(frames.camera), 150);
+  env.pose('deviceorientationabsolute', { alpha: 35 });
+  near(angle(frames.draw()), 325);
+  assert.equal(frames.queued, false);
+  t.diagnostic(`${draws} coalesced frames after the terminal burst at 16 ms spacing, then idle until ingress freshness expired`);
+});
+
+test('a buffered source becomes stale at the original ingress deadline', async () => {
+  const env = new FakeWindow();
+  const frames = pointingFrames(env);
+  const { tracker } = frames;
+  await tracker.enable();
+  env.pose('deviceorientation', { absolute: true });
+  assert.equal(tracker.phase, 'waiting');
+  env.tick(SOURCE_CHOICE_MS);
+  vector(frames.draw().f, NORTH);
+  env.tick(STALE_MS - SOURCE_CHOICE_MS - 1);
+  assert.equal(tracker.fresh, true);
+  assert.equal(frames.queued, false);
+  env.tick(1);
+  assert.equal(tracker.phase, 'stale');
+  assert.equal(frames.draw(), null);
+  assert.equal(frames.queued, false);
+});
+
+test('pending settling stops on alignment, smoothing bypass, manual exit, hide and stale frames', async () => {
+  for (const stop of ['align', 'bypass', 'manual', 'hidden', 'stale']) {
+    const env = new FakeWindow();
+    const frames = pointingFrames(env);
+    const { tracker } = frames;
+    await tracker.enable();
+    env.pose('deviceorientationabsolute');
+    frames.draw();
+    env.tick(20);
+    env.pose('deviceorientationabsolute', { alpha: 269 });
+    env.tick(32);
+    const held = frames.draw();
+    assert.equal(frames.queued, true);
+    assert.ok(angle(held) > 10 && angle(held) < 60);
+    if (stop === 'align') tracker.align(held);
+    if (stop === 'bypass') tracker.setSmoothing(false);
+    if (stop === 'manual') tracker.manualNavigation();
+    if (stop === 'hidden') env.dispatchEvent(new Event('pagehide'));
+    if (stop === 'stale') env.tick(STALE_MS);
+    const next = frames.draw();
+    if (stop === 'bypass') near(angle(next), 91);
+    else assert.equal(next, null, stop);
+    assert.equal(frames.queued, false, stop);
+    if (stop === 'align') {
+      // Alignment uses a new raw pose even if the displayed blend had not reached it.
+      env.tick(30);
+      env.pose('deviceorientationabsolute', { alpha: 230 });
+      assert.equal(frames.queued, false);
+      tracker.align(held);
+      const aligned = frames.draw();
+      vector(aligned.f, held.f);
+      vector(aligned.r, held.r);
+      vector(aligned.u, held.u);
+      assert.equal(frames.queued, false);
+    }
+    if (stop === 'manual' || stop === 'hidden') {
+      await tracker.enable();
+      env.pose('deviceorientationabsolute', { alpha: 45 });
+      near(angle(frames.draw()), 315);
+      assert.equal(frames.queued, false);
+    }
+  }
+});
+
 test('prefers dedicated earth events during acquisition and accepts only the selected source afterwards', async () => {
   const env = new FakeWindow();
   const tracker = new PhonePointing(env, () => {});
@@ -282,6 +470,8 @@ test('relative alignment holds the chart, recalibrates on reference upgrade and 
   env.pose('deviceorientation', { alpha: 40, timeStamp: 100 });
   assert.equal(tracker.consumeCamera(), null);
   env.pose('deviceorientation', { alpha: 40, timeStamp: env.performance.timeOrigin + env.now });
+  vector(tracker.consumeCamera().f, target.f);
+  env.tick(30);
   assert.ok(separation(tracker.consumeCamera().f, target.f) > 0.1);
 
   env.tick(30);

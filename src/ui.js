@@ -52,7 +52,7 @@ const copy = {
     pointingStates: {
       idle: 'Гар горим', manual: 'Гар горим', permission: 'Зөвшөөрөл хүлээж байна',
       permissionPending: 'Зөвшөөрлийн хариу хүлээгдэж байна', waiting: 'Мэдрэгчийн өгөгдөл хүлээж байна',
-      live: 'Шинэ өгөгдөл байна', stale: 'Өгөгдөл хуучирсан · Сүүлийн харагдац',
+      live: 'Шинэ өгөгдөл байна', stale: 'Шинэ хэмжилт алга · Сүүлийн харагдацыг барьж байна',
       denied: 'Зөвшөөрөлгүй · Гар горим', insecure: 'HTTPS эсвэл localhost шаардлагатай',
       unavailable: 'Чиглэлийн мэдрэгч боломжгүй · Гар горим', hidden: 'Хуудас далдрахад зогссон · Гар горим',
       timeout: 'Өгөгдөл ирээгүй · Гар горим', noValues: 'Өгөгдөл дутуу · Гар горим',
@@ -106,7 +106,7 @@ const copy = {
     pointingStates: {
       idle: 'Manual view', manual: 'Manual view', permission: 'Waiting for permission',
       permissionPending: 'Permission reply pending', waiting: 'Waiting for sensor samples',
-      live: 'Recent samples', stale: 'Samples stale · Holding last view',
+      live: 'Recent samples', stale: 'No recent samples · Holding last view',
       denied: 'Permission denied · Manual view', insecure: 'HTTPS or localhost required',
       unavailable: 'Orientation unavailable · Manual view', hidden: 'Stopped when hidden · Manual view',
       timeout: 'No samples · Manual view', noValues: 'Incomplete samples · Manual view',

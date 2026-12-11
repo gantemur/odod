@@ -1,6 +1,9 @@
 import { add, clamp, cross, DEG, EAST, makeCamera, NORTH, scale, UP } from './sphere.js';
 
 export const SMOOTH_MS = 120;
+export const SETTLE_DEG = 0.01;
+const SETTLE_HALF_ANGLE = SETTLE_DEG * DEG / 2;
+const SETTLE_COSINE = Math.cos(SETTLE_HALF_ANGLE);
 const RESET_GAP_MS = 550;
 
 const qdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
@@ -87,12 +90,10 @@ export function cameraFromPose(sensor, screenAngle, alignment = null) {
   return makeCamera(scale(rotateVector(pose, UP), -1), rotateVector(pose, NORTH));
 }
 
-function interpolate(a, b, fraction) {
-  const cosine = clamp(qdot(a, b), 0, 1);
-  if (cosine > 0.9995) return normalize(a.map((value, i) => value + fraction * (b[i] - value)));
-  const theta = Math.acos(cosine);
-  const scaleA = Math.sin((1 - fraction) * theta) / Math.sin(theta);
-  const scaleB = Math.sin(fraction * theta) / Math.sin(theta);
+function interpolate(a, b, theta, residual) {
+  const sine = Math.sin(theta);
+  const scaleA = Math.sin(residual) / sine;
+  const scaleB = Math.sin(theta - residual) / sine;
   return normalize(a.map((value, i) => scaleA * value + scaleB * b[i]));
 }
 
@@ -103,10 +104,14 @@ export class PoseFilter {
   }
 
   reset() {
-    this.time = -Infinity;
+    this.sampleTime = this.received = this.evolvedAt = -Infinity;
     this.source = null;
     this.raw = null;
     this.pose = null;
+  }
+
+  get settling() {
+    return this.pose !== this.raw;
   }
 
   setSmoothing(enabled) {
@@ -114,16 +119,29 @@ export class PoseFilter {
     this.pose = this.raw;
   }
 
-  push(q, time, source) {
-    if (!q || !Number.isFinite(time) || time <= this.time) return false;
-    const dt = time - this.time;
+  advance(time) {
+    if (!Number.isFinite(time) || time <= this.evolvedAt) return;
+    const dt = time - this.evolvedAt;
+    this.evolvedAt = time;
+    if (!this.settling) return;
+    const theta = Math.acos(clamp(qdot(this.pose, this.raw), 0, 1));
+    const residual = theta * Math.exp(-dt / SMOOTH_MS);
+    this.pose = residual <= SETTLE_HALF_ANGLE ? this.raw : interpolate(this.pose, this.raw, theta, residual);
+  }
+
+  push(q, time, source, received = time) {
+    if (!q || !Number.isFinite(time) || !Number.isFinite(received) || time <= this.sampleTime) return false;
+    const continuous = this.smooth && this.source === source && time - this.sampleTime <= RESET_GAP_MS &&
+      received - this.received <= RESET_GAP_MS;
+    // Order samples by event time. Install each target at ingress, after evolving toward the previous target.
+    if (continuous) this.advance(received);
     const next = this.pose && qdot(this.pose, q) < 0 ? q.map(value => -value) : q;
-    this.pose = this.pose && this.smooth && this.source === source && dt <= RESET_GAP_MS
-      ? interpolate(this.pose, next, -Math.expm1(-dt / SMOOTH_MS))
-      : next;
+    if (!continuous || qdot(this.pose, next) >= SETTLE_COSINE) this.pose = next;
     this.raw = next;
     this.source = source;
-    this.time = time;
+    this.sampleTime = time;
+    this.received = Math.max(this.received, received);
+    this.evolvedAt = Math.max(this.evolvedAt, received);
     return true;
   }
 }

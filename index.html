@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b141e">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles/viewer.css">
+  <title>Одот тэнгэр · Odod</title>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <div class="wordmark"><span class="symbol" aria-hidden="true">✦</span><span data-text="title">Одот тэнгэр</span></div>
+      <label class="language"><span class="sr-only" data-text="language">Хэл</span>
+        <select id="language">
+          <option value="mn" lang="mn">Монгол</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <h1 data-text="viewer">Тэнгэрийн бөмбөрцөг</h1>
+      <p id="demo"><span class="dot" aria-hidden="true"></span><span data-text="demo">Зохиомол өгөгдөл · Бодит тэнгэрийн зураг биш</span></p>
+    </div>
+
+    <div class="workspace">
+      <section class="chart" aria-labelledby="chart-title">
+        <h2 id="chart-title" class="sr-only" data-text="viewer">Тэнгэрийн бөмбөрцөг</h2>
+        <div class="surface">
+          <canvas id="sky" tabindex="0" aria-labelledby="chart-title" aria-describedby="demo hints"></canvas>
+          <span class="reticle" aria-hidden="true"></span>
+        </div>
+        <div class="readout">
+          <div class="centre"><span data-text="centre">Төв</span><span id="center-value"></span></div>
+          <output id="selection" role="status" hidden></output>
+        </div>
+      </section>
+
+      <aside class="controls" aria-labelledby="controls-title">
+        <h2 id="controls-title" data-text="controls">Тохиргоо</h2>
+        <label class="field" for="projection" data-text="projection">Тусгал</label>
+        <select id="projection"></select>
+
+        <div class="field" id="fov-label" data-text="fov">Харах өнцөг</div>
+        <div class="zoom" role="group" aria-labelledby="fov-label">
+          <button id="zoom-out" type="button" data-label="zoomOut">−</button>
+          <output id="angle" aria-labelledby="fov-label"></output>
+          <button id="zoom-in" type="button" data-label="zoomIn">+</button>
+        </div>
+
+        <label class="grid-row">
+          <span data-text="grid">Хаяалбарын тор</span>
+          <input type="checkbox" id="grid" checked>
+        </label>
+
+        <div class="actions">
+          <button id="all-sky" type="button" aria-pressed="false"><span aria-hidden="true">◎</span><span data-text="allSky">Бүтэн тэнгэр</span></button>
+          <button id="reset" type="button"><span aria-hidden="true">↺</span><span data-text="reset">Эхлэл</span></button>
+        </div>
+        <p id="hints" data-text="hints">Чирж харна. Дугуйгаар эсвэл хоёр хуруугаар ойртуулна. Сум, +, − товч ажиллана.</p>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="./src/ui.js"></script>
+</body>
+</html>

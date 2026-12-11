@@ -1,0 +1,101 @@
+const HALF_PI = Math.PI / 2;
+export const LIMB_TOLERANCE = 16 * Number.EPSILON;
+
+export const projections = Object.freeze({
+  gnomonic: {
+    limit: HALF_PI, inclusive: false, radiusLimit: Infinity,
+    radial: Math.tan, angular: Math.atan,
+  },
+  stereographic: {
+    limit: Math.PI, inclusive: false, radiusLimit: Infinity,
+    radial: theta => 2 * Math.tan(theta / 2),
+    angular: rho => 2 * Math.atan2(rho, 2),
+  },
+  equidistant: {
+    limit: Math.PI, inclusive: false, radiusLimit: Math.PI,
+    radial: theta => theta, angular: rho => rho,
+  },
+  orthographic: {
+    limit: HALF_PI, inclusive: true, radiusLimit: 1,
+    radial: Math.sin, angular: Math.asin,
+  },
+  'equal-area': {
+    limit: Math.PI, inclusive: false, radiusLimit: 2,
+    radial: theta => 2 * Math.sin(theta / 2), angular: rho => 2 * Math.asin(rho / 2),
+  },
+});
+
+export function radiusAt(projection, theta) {
+  if (!Number.isFinite(theta) || theta < 0 || theta > projection.limit ||
+      (theta === projection.limit && !projection.inclusive)) return null;
+  const rho = projection.radial(theta);
+  return projection.inclusive ? rho : Math.min(rho, projection.radiusLimit * (1 - Number.EPSILON));
+}
+
+export function angleAt(projection, rho) {
+  if (!Number.isFinite(rho) || rho < 0) return null;
+  if (projection.inclusive) {
+    if (rho > 1 + LIMB_TOLERANCE) return null;
+    return projection.angular(Math.min(rho, 1));
+  }
+  return rho < projection.radiusLimit ? projection.angular(rho) : null;
+}
+
+// A view direction can be scaled by a finite positive factor.
+export function project(projection, [x, y, z]) {
+  const transverse = Math.hypot(x, y);
+  const length = Math.hypot(transverse, z);
+  if (!Number.isFinite(length) || length === 0) return null;
+  if (transverse === 0) return z > 0 ? [0, 0] : null;
+  if (z < 0 && transverse / length <= 8 * Number.EPSILON) return null;
+  if (projection === projections.gnomonic) {
+    const point = [x / z, y / z];
+    return z > 0 && point.every(Number.isFinite) ? point : null;
+  }
+  if (projection === projections.orthographic) {
+    return z / length < -LIMB_TOLERANCE ? null : [x / length, y / length];
+  }
+  const theta = Math.atan2(transverse, z);
+  let rho;
+  if (projection === projections.stereographic && z < 0) {
+    rho = 2 * (length / transverse - z / transverse);
+  } else {
+    rho = projection.radial(theta);
+  }
+  if (!Number.isFinite(rho)) return null;
+  const point = [rho * (x / transverse), rho * (y / transverse)];
+  if (!Number.isFinite(projection.radiusLimit)) return point;
+
+  // Both the radial formula and the reconstructed norm can round to the open endpoint.
+  const limit = projection.radiusLimit;
+  const measured = Math.hypot(...point);
+  if (measured < limit) return point;
+  const adjustment = (limit / measured) * (1 - 2 * Number.EPSILON);
+  return [point[0] * adjustment, point[1] * adjustment];
+}
+
+export function unproject(projection, [X, Y]) {
+  const rho = Math.hypot(X, Y);
+  const theta = angleAt(projection, rho);
+  if (theta === null) return null;
+  if (rho === 0) return [0, 0, 1];
+  let sine = Math.sin(theta);
+  let cosine = Math.cos(theta);
+  if (projection === projections.gnomonic) {
+    const length = Math.hypot(1, rho);
+    sine = rho / length;
+    cosine = 1 / length;
+  } else if (projection === projections.orthographic) {
+    sine = Math.min(rho, 1);
+    cosine = Math.sqrt((1 - sine) * (1 + sine));
+  } else if (projection === projections['equal-area']) {
+    const q = rho / 2;
+    sine = rho * Math.sqrt((1 - q) * (1 + q));
+    cosine = 1 - 2 * q * q;
+  } else if (projection === projections.stereographic && rho > 2) {
+    const q = 2 / rho;
+    sine = 2 * q / (1 + q * q);
+    cosine = (q * q - 1) / (1 + q * q);
+  }
+  return [sine * (X / rho), sine * (Y / rho), cosine];
+}

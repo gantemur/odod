@@ -1,8 +1,9 @@
 import { localName, searchCatalogue } from './catalogue.js';
 import { projections } from './geometry/projection.js';
 import { DEG, toHorizon } from './geometry/sphere.js';
-import { allSkyView, centreDirection, changeProjection, focusBody, formatAngle, initialView, viewport, zoom } from './geometry/view.js';
+import { allSkyView, centreDirection, changeProjection, focusBody, formatAngle, initialView, pointingView, viewport, zoom } from './geometry/view.js';
 import { attachInteraction } from './interaction.js';
+import { PhonePointing } from './pointing.js';
 import { createSyntheticSkyProvider } from './provider.js';
 import { pickPoint, Renderer } from './renderer.js';
 import { parseUTC, readObserver, Simulation, STEP_MS, UPDATE_MS } from './simulation.js';
@@ -35,6 +36,29 @@ const copy = {
     bodyHint: 'Ромб нь жижиг биетийн байрлалыг заана.',
     clearSelection: 'Сонголтыг цуцлах',
     hints: 'Чирж харна. Дугуй эсвэл хоёр хуруугаар томруулна. Сум, +, − товч ажиллана. Enter төвд ойр биетийг сонгоно.',
+    pointing: 'Чиглүүлэх', pointingLabel: 'Утсаар чиглүүлэх', pointingStart: 'Асаах',
+    pointingStop: 'Гар горимд шилжих', pointingCancel: 'Цуцлах',
+    pointingReference: 'Лавлах хүрээ', pointingSample: 'Мэдрэгчийн өгөгдөл', pointingCompass: 'Луужингийн мэдээлэл',
+    pointingEarth: 'Дэлхийн лавлах · хойд зүг баталгаагүй',
+    pointingRelative: 'Харьцангуй лавлах', pointingAligned: 'Харагдацад тааруулсан',
+    pointingUnaligned: 'Тааруулаагүй', pointingUnknown: 'Лавлах хүрээ тодорхойгүй',
+    pointingScreenUnknown: 'Дэлгэцийн өнцөг тодорхойгүй · үндсэн тэнхлэг ашиглаж байна',
+    pointingSmooth: 'Хөдөлгөөн жигдрүүлэх', pointingClear: 'Тааруулалтыг арилгах',
+    pointingAlign: 'Харагдац тааруулах', pointingApply: 'Тааруулалтыг батлах',
+    pointingHint: 'Утасны ар талаа харах зүг рүү чиглүүлнэ. Нэг хуруугаар чирэхэд гар горимд шилжинэ.',
+    pointingAlignHint: 'Таних чиглэл рүү утасныхаа ар талыг чиглүүлээд, зураг дээрх харагдацыг тааруулж батална.',
+    pointingNarrow: 'Нарийн харах өнцөгт мэдрэгчийн хэлбэлзэл илүү мэдэгдэнэ.',
+    pointingChanged: 'Лавлах хүрээ солигдсон. Дахин тааруулах эсвэл тааруулалтыг арилгана уу.',
+    pointingStates: {
+      idle: 'Гар горим', manual: 'Гар горим', permission: 'Зөвшөөрөл хүлээж байна',
+      permissionPending: 'Зөвшөөрлийн хариу хүлээгдэж байна', waiting: 'Мэдрэгчийн өгөгдөл хүлээж байна',
+      live: 'Шинэ өгөгдөл байна', stale: 'Өгөгдөл хуучирсан · Сүүлийн харагдац',
+      denied: 'Зөвшөөрөлгүй · Гар горим', insecure: 'HTTPS эсвэл localhost шаардлагатай',
+      unavailable: 'Чиглэлийн мэдрэгч боломжгүй · Гар горим', hidden: 'Хуудас далдрахад зогссон · Гар горим',
+      timeout: 'Өгөгдөл ирээгүй · Гар горим', noValues: 'Өгөгдөл дутуу · Гар горим',
+    },
+    pointingDeniedHint: 'Хөтчийн зөвшөөрлийг шалгаад хуудсыг дахин ачаална уу.',
+    pointingActive: 'Чиглүүлж байна', pointingHold: 'Харагдац тааруулж байна', pointingNorthUnknown: 'Хойд зүг баталгаагүй',
     north: 'Х', east: 'З', south: 'Ө', west: 'Б',
     gnomonic: 'Гномон', stereographic: 'Стереограф', equidistant: 'Тэнцүү зайт',
     orthographic: 'Ортограф', 'equal-area': 'Тэнцүү талбайт',
@@ -66,6 +90,29 @@ const copy = {
     bodyHint: 'Diamonds mark the position of small bodies.',
     clearSelection: 'Clear selection',
     hints: 'Drag to look around. Scroll or pinch to zoom. Use arrow keys and + / − on the chart. Enter selects near the centre.',
+    pointing: 'Pointing', pointingLabel: 'Phone pointing', pointingStart: 'Enable',
+    pointingStop: 'Use manual view', pointingCancel: 'Cancel',
+    pointingReference: 'Reference', pointingSample: 'Sensor samples', pointingCompass: 'Compass report',
+    pointingEarth: 'Earth-referenced · north unverified',
+    pointingRelative: 'Relative reference', pointingAligned: 'Aligned to view',
+    pointingUnaligned: 'Unaligned', pointingUnknown: 'Reference unavailable',
+    pointingScreenUnknown: 'Screen angle unavailable · using natural axes',
+    pointingSmooth: 'Smooth movement', pointingClear: 'Clear alignment',
+    pointingAlign: 'Align view', pointingApply: 'Apply alignment',
+    pointingHint: 'Aim the back of the phone at the sky. Drag with one finger to return to manual control.',
+    pointingAlignHint: 'Aim the back of the phone at a known direction. Adjust the chart to that view, then apply alignment.',
+    pointingNarrow: 'Sensor jitter is more visible at narrow fields.',
+    pointingChanged: 'Reference changed. Align again or clear alignment to use the new reference.',
+    pointingStates: {
+      idle: 'Manual view', manual: 'Manual view', permission: 'Waiting for permission',
+      permissionPending: 'Permission reply pending', waiting: 'Waiting for sensor samples',
+      live: 'Recent samples', stale: 'Samples stale · Holding last view',
+      denied: 'Permission denied · Manual view', insecure: 'HTTPS or localhost required',
+      unavailable: 'Orientation unavailable · Manual view', hidden: 'Stopped when hidden · Manual view',
+      timeout: 'No samples · Manual view', noValues: 'Incomplete samples · Manual view',
+    },
+    pointingDeniedHint: 'Check browser permissions, then reload this page.',
+    pointingActive: 'Pointing active', pointingHold: 'Aligning view', pointingNorthUnknown: 'North unverified',
     north: 'N', east: 'E', south: 'S', west: 'W',
     gnomonic: 'Gnomonic', stereographic: 'Stereographic', equidistant: 'Equidistant',
     orthographic: 'Orthographic', 'equal-area': 'Equal-area',
@@ -76,6 +123,7 @@ const byId = id => document.getElementById(id);
 const canvas = byId('sky');
 const renderer = new Renderer(canvas);
 const simulation = new Simulation(createSyntheticSkyProvider());
+const pointing = new PhonePointing(window, invalidate);
 const languageSelect = byId('language');
 const projectionSelect = byId('projection');
 const layerControls = {
@@ -103,6 +151,7 @@ let activeToggle;
 let dirtyTime = false;
 let direction = 1;
 let bodyOptionsKey;
+let pointingReadoutKey;
 let searchKey;
 let resultRows = [];
 
@@ -207,8 +256,52 @@ function searchControls(port) {
   }
 }
 
+function pointingReadout() {
+  const { phase, enabled, aligning, alignment, changedReference, screen, compass, filter } = pointing;
+  const fresh = pointing.fresh;
+  const narrow = enabled && view.fov < 5 * DEG;
+  const key = JSON.stringify([languageSelect.value, phase, enabled, aligning, Boolean(alignment), changedReference,
+    screen?.source, compass, filter.source, pointing.denied, pointing.permissionPending, narrow, fresh]);
+  if (key === pointingReadoutKey) return;
+  pointingReadoutKey = key;
+  const freshness = labels.pointingStates[phase];
+  const reference = filter.source === 'relative' ? labels.pointingRelative
+    : filter.source ? labels.pointingEarth : labels.pointingUnknown;
+  const alignmentStatus = alignment ? labels.pointingAligned : labels.pointingUnaligned;
+  const active = phase === 'live' ? (aligning ? labels.pointingHold : labels.pointingActive) : freshness;
+  const shortReference = alignment ? alignmentStatus : filter.source === 'relative'
+    ? labels.pointingRelative : labels.pointingNorthUnknown;
+  const summary = phase === 'live' ? `${active} · ${shortReference}` : active;
+  const start = byId('pointing-enable');
+  text(start, enabled ? (phase === 'permission' ? labels.pointingCancel : labels.pointingStop) : labels.pointingStart);
+  if (pointing.denied || pointing.permissionPending && !enabled) start.setAttribute('aria-disabled', 'true');
+  else start.removeAttribute('aria-disabled');
+  text(byId('pointing-info'), active);
+  text(byId('pointing-source'), filter.source ? `${reference} · ${alignmentStatus}` : reference);
+  text(byId('pointing-freshness'), freshness);
+  byId('pointing-compass-row').hidden = !compass;
+  if (compass) text(byId('pointing-compass'), [`${compass.heading}°`,
+    compass.accuracy === null ? null : `±${compass.accuracy}°`].filter(Boolean).join(' · '));
+  const align = byId('pointing-align');
+  text(align, aligning ? labels.pointingApply : labels.pointingAlign);
+  align.disabled = !fresh;
+  byId('pointing-clear').disabled = !fresh || (!alignment && !(aligning && filter.source !== 'relative'));
+  const hint = phase === 'denied' ? labels.pointingDeniedHint : screen?.source === 'unknown'
+    ? labels.pointingScreenUnknown : labels.pointingHint;
+  text(byId('pointing-hint'), hint);
+  byId('pointing-align-hint').hidden = !aligning;
+  text(byId('pointing-align-hint'), changedReference ? labels.pointingChanged : labels.pointingAlignHint);
+  byId('pointing-narrow').hidden = !narrow;
+  const status = byId('pointing-summary');
+  status.hidden = phase === 'idle';
+  text(status, summary);
+  byId('pointing-toggle').dataset.active = enabled;
+}
+
 function redraw() {
   frame = 0;
+  const camera = pointing.consumeCamera();
+  if (camera) view = pointingView(view, camera);
   const { width, height } = canvas.getBoundingClientRect();
   if (width <= 0 || height <= 0) return;
   renderer.resize(width, height, window.devicePixelRatio);
@@ -234,6 +327,7 @@ function redraw() {
   }
   if (!byId('bodies-panel').hidden) bodyControls();
   if (!searchPanel.hidden) searchControls(port);
+  pointingReadout();
 }
 
 function invalidate() {
@@ -258,8 +352,13 @@ function setView(next) {
   invalidate();
 }
 
-const reset = () => setView(initialView());
-const allSky = () => setView(view.allSky ? initialView() : allSkyView());
+function manualView(next) {
+  pointing.manualNavigation();
+  setView(next);
+}
+
+const reset = () => manualView(initialView());
+const allSky = () => manualView(view.allSky ? initialView() : allSkyView());
 
 function showPanel(toggle, restoreFocus = false) {
   if (activeToggle) {
@@ -411,7 +510,7 @@ for (const [id, fit] of [['centre-body', false], ['zoom-body', true]]) {
     const body = simulation.bodyIndex.get(simulation.selected);
     const next = focusBody(view, body, fit);
     if (next !== view) {
-      setView(next);
+      manualView(next);
       showPanel(null, true);
     }
   });
@@ -447,9 +546,16 @@ centreResult.addEventListener('click', () => {
   if (!direction) return;
   const next = body ? focusBody(view, body) : direction[2] >= 0 ? centreDirection(view, direction) : view;
   if (next === view) return;
-  setView(next);
+  manualView(next);
   showPanel(null, true);
 });
+byId('pointing-enable').addEventListener('click', () => {
+  if (pointing.enabled) pointing.disable();
+  else pointing.enable();
+});
+byId('pointing-align').addEventListener('click', () => pointing.align(view.camera));
+byId('pointing-clear').addEventListener('click', () => pointing.clearAlignment());
+byId('pointing-smooth').addEventListener('change', event => pointing.setSmoothing(event.target.checked));
 allSkyButton.addEventListener('click', allSky);
 byId('reset').addEventListener('click', reset);
 for (const [id, factor] of [['zoom-in', 0.82], ['zoom-out', 1 / 0.82]]) {
@@ -465,6 +571,8 @@ byId('clear-selection').addEventListener('click', () => {
 });
 attachInteraction(canvas, {
   readView: () => view, setView, reset, allSky,
+  manualNavigation: () => pointing.manualNavigation(),
+  holdsZoomCentre: () => pointing.holdsZoomCentre,
   pick: (x, y) => {
     const { width, height } = canvas.getBoundingClientRect();
     simulation.select(pickPoint(simulation.snapshot, view, viewport(view, width, height), x, y, magnitudeLimit()));

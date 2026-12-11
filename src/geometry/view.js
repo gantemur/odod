@@ -92,6 +92,7 @@ export function zoom(view, width, height, factor, anchor = [width / 2, height / 
   const fov = clamp(next.fov * factor, MIN_FOV, MAX_FOV[next.projectionId]);
   if (fov === next.fov) return next;
   const resized = { ...next, fov };
+  if (anchor[0] === width / 2 && anchor[1] === height / 2) return resized;
   const before = directionAt(next, viewport(next, width, height), ...anchor);
   const after = directionAt(resized, viewport(resized, width, height), ...anchor);
   return before && after
@@ -119,4 +120,9 @@ export function formatAngle(angle) {
 export function centreDirection(view, direction) {
   const next = navigate(view);
   return { ...next, camera: transport(next.camera, next.camera.f, direction) };
+}
+
+
+export function pointingView(view, camera) {
+  return { ...navigate(view), camera };
 }

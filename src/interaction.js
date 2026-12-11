@@ -8,19 +8,28 @@ function pair(points) {
   };
 }
 
-export function attachInteraction(canvas, { readView, setView, pick, reset, allSky }) {
+export function attachInteraction(canvas, {
+  readView, setView, pick, reset, allSky, manualNavigation = () => {}, holdsZoomCentre = () => false,
+}) {
   const pointers = new Map();
   let moved = false;
+  let centredPinch = false;
   const bounds = () => canvas.getBoundingClientRect();
   const position = (event, rect) => [event.clientX - rect.left, event.clientY - rect.top];
 
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0 || pointers.size >= 2) return;
-    if (!pointers.size) moved = false;
+    if (!pointers.size) {
+      moved = false;
+      centredPinch = false;
+    }
     canvas.focus({ preventScroll: true });
     pointers.set(event.pointerId, position(event, bounds()));
     canvas.setPointerCapture(event.pointerId);
-    if (pointers.size === 2) moved = true;
+    if (pointers.size === 2) {
+      moved = true;
+      centredPinch = holdsZoomCentre();
+    }
   });
 
   canvas.addEventListener('pointermove', event => {
@@ -33,12 +42,17 @@ export function attachInteraction(canvas, { readView, setView, pick, reset, allS
       const previous = pair(pointers);
       pointers.set(event.pointerId, after);
       const next = pair(pointers);
-      const translated = pan(view, rect.width, rect.height, previous.center, next.center);
-      setView(zoom(translated, rect.width, rect.height, previous.distance / next.distance, next.center));
-    } else {
+      const factor = previous.distance / next.distance;
+      if (holdsZoomCentre()) setView(zoom(view, rect.width, rect.height, factor));
+      else {
+        const translated = pan(view, rect.width, rect.height, previous.center, next.center);
+        setView(zoom(translated, rect.width, rect.height, factor, next.center));
+      }
+    } else if (!centredPinch) {
       if (!moved && Math.hypot(after[0] - before[0], after[1] - before[1]) < 4) return;
       moved = true;
       pointers.set(event.pointerId, after);
+      manualNavigation();
       setView(pan(view, rect.width, rect.height, before, after));
     }
   });
@@ -57,7 +71,8 @@ export function attachInteraction(canvas, { readView, setView, pick, reset, allS
     const rect = bounds();
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1);
     const factor = Math.exp(Math.max(-1, Math.min(1, pixels * 0.0018)));
-    setView(zoom(readView(), rect.width, rect.height, factor, position(event, rect)));
+    const anchor = holdsZoomCentre() ? undefined : position(event, rect);
+    setView(zoom(readView(), rect.width, rect.height, factor, anchor));
   }, { passive: false });
 
   canvas.addEventListener('keydown', event => {
@@ -68,6 +83,7 @@ export function attachInteraction(canvas, { readView, setView, pick, reset, allS
     const offsets = { ArrowLeft: [28, 0], ArrowRight: [-28, 0], ArrowUp: [0, 28], ArrowDown: [0, -28] };
     if (Object.hasOwn(offsets, event.key)) {
       const [dx, dy] = offsets[event.key];
+      manualNavigation();
       setView(pan(readView(), width, height, center, [center[0] + dx, center[1] + dy]));
     } else if (event.key === '+' || event.key === '=') {
       setView(zoom(readView(), width, height, 0.82));

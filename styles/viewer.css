@@ -40,7 +40,7 @@ select, input:not([type="checkbox"]) { padding: 0 8px; min-width: 0; }
 }
 .masthead {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto 1fr auto auto auto;
   align-items: center;
   gap: 10px 14px;
   padding-bottom: 12px;
@@ -152,7 +152,7 @@ body.is-full { overflow: hidden; }
   #observer-summary { display: none; }
 }
 @media (max-width: 520px) {
-  .masthead { grid-template-columns: 1fr auto auto; column-gap: 6px; row-gap: 7px; padding-bottom: 8px; }
+  .masthead { grid-template-columns: 1fr auto auto auto; column-gap: 6px; row-gap: 7px; padding-bottom: 8px; }
   #demo { grid-row: 2; grid-column: 1 / -1; }
   .symbol { width: 27px; height: 27px; font-size: 17px; }
   .wordmark { gap: 6px; font-size: 0.96rem; }
@@ -244,4 +244,39 @@ button:disabled { cursor: default; opacity: 0.55; border-color: var(--border); }
 @media (max-width: 410px) {
   .quick-controls button span[aria-hidden] { display: none; }
   .quick-controls #search-toggle .search-icon { display: inline-block; }
+}
+
+#pointing-toggle { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 9px; }
+#pointing-toggle[data-active="true"] { background: #234645; color: #d8f6ef; border-color: #639b95; }
+.pointing-trigger-text { font-size: 0.83rem; }
+.pointing-icon {
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  position: relative;
+}
+.pointing-icon::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pointing-panel { inset-inline: auto 8px; }
+.pointing-info { margin: 0 0 7px; color: #d9e8ef; font-size: 0.84rem; }
+.pointing-status { margin: 0; font-size: 0.77rem; }
+.pointing-status div { display: grid; grid-template-columns: 1fr 1.45fr; gap: 7px; padding: 4px 0; }
+.pointing-status dt { color: var(--muted); }
+.pointing-status dd { margin: 0; }
+.pointing-options { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px 8px; margin-top: 7px; }
+.pointing-options label { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 0.76rem; min-height: 32px; }
+.pointing-options input { accent-color: var(--accent); }
+.pointing-options button { font-size: 0.73rem; min-height: 33px; }
+#pointing-summary { color: #a9d6d0; }
+@media (max-width: 720px) {
+  .pointing-trigger-text { display: none; }
+}
+@media (max-width: 355px) {
+  .masthead .symbol { display: none; }
 }

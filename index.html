@@ -19,6 +19,9 @@
           <option value="en" lang="en">English</option>
         </select>
       </label>
+      <button id="pointing-toggle" class="icon-button" type="button" aria-controls="pointing-panel" aria-expanded="false" data-label="pointingLabel" aria-label="Утсаар чиглүүлэх">
+        <span class="pointing-icon" aria-hidden="true"></span><span class="pointing-trigger-text" data-text="pointing">Чиглүүлэх</span>
+      </button>
       <button id="full-window" class="icon-button" type="button" aria-pressed="false"><span aria-hidden="true">⤢</span></button>
     </header>
 
@@ -49,6 +52,29 @@
       </div>
 
       <div class="panel-anchor">
+        <section class="panel pointing-panel" id="pointing-panel" aria-labelledby="pointing-title" hidden>
+          <div class="panel-header">
+            <h3 id="pointing-title" tabindex="-1" data-text="pointingLabel">Утсаар чиглүүлэх</h3>
+            <button type="button" class="icon-button close-panel" data-label="close" aria-label="Хаах">×</button>
+          </div>
+          <p id="pointing-info" class="pointing-info"></p>
+          <dl class="pointing-status">
+            <div><dt data-text="pointingReference">Лавлах хүрээ</dt><dd id="pointing-source"></dd></div>
+            <div><dt data-text="pointingSample">Мэдрэгчийн өгөгдөл</dt><dd id="pointing-freshness"></dd></div>
+            <div id="pointing-compass-row" hidden><dt data-text="pointingCompass">Луужингийн мэдээлэл</dt><dd id="pointing-compass"></dd></div>
+          </dl>
+          <div class="button-row">
+            <button id="pointing-enable" type="button" data-text="pointingStart">Асаах</button>
+            <button id="pointing-align" type="button" disabled>Тааруулах</button>
+          </div>
+          <div class="pointing-options">
+            <label><input type="checkbox" id="pointing-smooth" checked><span data-text="pointingSmooth">Хөдөлгөөн жигдрүүлэх</span></label>
+            <button id="pointing-clear" type="button" data-text="pointingClear" disabled>Тааруулалтыг арилгах</button>
+          </div>
+          <p id="pointing-hint" class="hint" data-text="pointingHint">Утасны ар талаа харах зүг рүү чиглүүлнэ. Нэг хуруугаар чирэхэд гар горимд шилжинэ.</p>
+          <p id="pointing-align-hint" class="hint" data-text="pointingAlignHint" hidden>Таних чиглэл рүү утсаа бариад, зураг дээрх харагдацыг тааруулж баталгаажуулна.</p>
+          <p id="pointing-narrow" class="hint" data-text="pointingNarrow" hidden>Нарийн харах өнцөгт мэдрэгчийн хэлбэлзэл илүү мэдэгдэнэ.</p>
+        </section>
         <section class="panel" id="time-panel" aria-labelledby="time-title" hidden>
           <div class="panel-header">
             <h3 id="time-title" tabindex="-1" data-text="utcTime">Цаг (UTC)</h3>
@@ -166,6 +192,7 @@
       </div>
       <div class="readout">
         <div class="centre"><span data-text="centre">Төв</span><span id="center-value"></span></div>
+        <span id="pointing-summary" role="status" hidden></span>
         <div id="selection" hidden>
           <div><span id="selection-id" role="status"></span><span id="selection-coordinates"></span></div>
           <button type="button" class="icon-button" id="clear-selection" data-label="clearSelection">×</button>
